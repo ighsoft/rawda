@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#7B5CFF">
 <title>تطبيق الروضة</title>
+<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="الروضة">
+<link rel="manifest" href="manifest.json">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -97,7 +102,6 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 .login{display:flex;height:100%;background:var(--v)}
 .login .l{width:36%;max-width:460px;padding:44px 40px;color:#fff;display:flex;flex-direction:column;gap:14px}
 .login .r{flex:1;background:var(--bg);border-radius:40px 0 0 40px;padding:36px 44px;overflow:auto;display:flex;flex-direction:column;gap:20px}
-.logo{width:92px;height:92px;border-radius:28px;background:var(--y);color:var(--tx);display:flex;align-items:center;justify-content:center;font-size:46px;font-weight:800;box-shadow:0 8px 0 var(--yd)}
 .role{min-height:240px;border-radius:28px;background:#fff;border-top:10px solid var(--c);box-shadow:0 8px 0 var(--ln);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px}
 .role .o{width:88px;height:88px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:42px;background:var(--vl);color:var(--c)}
 /* جدول التلاميذ */
@@ -143,7 +147,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
  .form,.g3{grid-template-columns:1fr}
  .str{grid-template-columns:1fr auto}.str .hm{display:none}.sth{display:none!important}
  .login{flex-direction:column}.login .l{width:auto;max-width:none;padding:18px 20px;gap:6px}.login .l .x{display:none}.login .r{border-radius:28px 28px 0 0;padding:20px}
- .logo{width:56px;height:56px;font-size:28px;border-radius:18px}
+ .lglogo{width:76px;height:76px}
  .login .g3{gap:14px}.role{min-height:0;flex-direction:row;justify-content:flex-start}.role .o{width:56px;height:56px;font-size:26px}
  .tab .bd{flex-direction:column;padding:14px;overflow:auto}.tab .bd>*{width:auto!important;flex:none!important}.tab header{padding:8px 14px;flex-wrap:wrap}
  .tr.t5{grid-template-columns:1fr 1fr!important}
@@ -166,7 +170,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 <script>
 'use strict';
 /* ═══════════ 1) أدوات عامة ═══════════ */
-const BUILD='r1-05';
+const BUILD='r1-06';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -384,6 +388,8 @@ const fullName=s=>s.first+' '+s.last;
 const sibs=s=>s.phone?S.students().filter(x=>x.id!==s.id&&x.phone===s.phone):[];
 const AV=['#FFD166','#7FD8FF','#9BF0C4','#FFB3C1','#C9B8FF'];
 const hue=t=>AV[[...String(t)].reduce((a,c)=>a+c.charCodeAt(0),0)%5];
+/* اللوغو «البيت الضاحك»: tile = على مربع بنفسجي */
+const logo=(sz,tile,x='')=>`<svg class="${x}" width="${sz}" height="${sz}" viewBox="0 0 512 512" role="img" aria-label="لوغو الروضة" style="flex-shrink:0">${tile?'<rect width="512" height="512" rx="118" fill="#7B5CFF"/>':''}<g transform="translate(12.800000000000011 9) scale(0.95)"><path d="M92 172L256 50L420 172" fill="none" stroke="#3DD68C" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/><path d="M256 150L400 256V378Q400 412 366 412H236L160 472V412H146Q112 412 112 378V256Z" fill="#FFF7E8" stroke="#FFF7E8" stroke-width="16" stroke-linejoin="round"/><path d="M74 254L256 118L438 254" fill="none" stroke="#FFC83D" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/><path d="M166 288q25-34 50 0M296 288q25-34 50 0" fill="none" stroke="#2B2D42" stroke-width="17" stroke-linecap="round"/><path d="M198 318H314C314 358 290 384 256 384C222 384 198 358 198 318Z" fill="#2B2D42" stroke="#2B2D42" stroke-width="12" stroke-linejoin="round"/><circle cx="152" cy="324" r="16" fill="#FF8A5C" opacity=".7"/><circle cx="360" cy="324" r="16" fill="#FF8A5C" opacity=".7"/><path transform="translate(256 355) scale(.8)" d="M0 34C-46 4 -40 -32 -18 -32C-8 -32 -2 -26 0 -18C2 -26 8 -32 18 -32C40 -32 46 4 0 34Z" fill="#FF5C6C"/></g></svg>`;
 const av=(o,sz,x='')=>`<span class="av ${x}" style="width:${sz}px;height:${sz}px;font-size:${Math.round(sz*.46)}px;background-color:${hue(o.id||o.name)};${/^data:image\/[a-z]+;base64,[\w+/=]+$/.test(o.photo||'')?`background-image:url(${o.photo})`:''}">${o.photo?'':esc((o.first||o.name||'؟')[0])}</span>`;
 const DEV={ // هوية هذا الجهاز (أو النافذة عند التجربة بـ ?dev=)
   key:'rawda_dev'+(new URLSearchParams(location.search).get('dev')?'/'+new URLSearchParams(location.search).get('dev'):''),
@@ -529,9 +535,9 @@ const ringBell=()=>{[0,.9].forEach(b=>[[784,0],[988,.18],[1319,.36]].forEach(([f
 const Login={
   step:'role',kind:'admin',
   async run(fn){const b=$('#ab');if(b.disabled)return;b.disabled=true;put('#sm','');try{await fn()}catch(e){if($('#ab')){$('#ab').disabled=false;$('#sm')._h=null;put('#sm',esc(e.msg||Cloud.err(e)))}}},
-  html(){return `<div class="login"><div class="l"><div class="logo" id="lg"></div><div style="font-size:clamp(24px,3.4vw,42px);font-weight:800;line-height:1.15" id="ln"></div><div class="x" style="font-size:18px;color:#EDE8FF">مرحبًا بك. اختر من أنت للدخول.</div>
+  html(){return `<div class="login"><div class="l">${logo(132,0,'lglogo')}<div style="font-size:clamp(24px,3.4vw,42px);font-weight:800;line-height:1.15" id="ln"></div><div class="x" style="font-size:18px;color:#EDE8FF">مرحبًا بك. اختر من أنت للدخول.</div>
     ${DB.school==='DEMO'?`<div class="dn" style="margin-top:auto;background:rgba(255,255,255,.14);border-radius:18px;padding:14px 16px;font-size:14px;line-height:1.7"><b>نسخة تجريبية ${BUILD}</b><br>البيانات محفوظة على هذا الجهاز فقط، والأسماء خيالية.<br>المدير: ${ltr('1234')} في أول دخول<br>الأستاذة سناء: ${ltr('0600000014')} والرمز ${ltr('2580')}</div>`:'<div style="margin-top:auto"></div>'}<div class="x ltr" style="color:#D9CCFF;font-size:13px">IGH-SOFT</div></div><div class="r" id="lr"></div></div>`},
-  draw(){put('#lg',esc(DB.school?cfg().name.replace(/^روضة\s+/,'')[0]:'ر'));put('#ln',esc(DB.school?cfg().name:'تطبيق الروضة'));
+  draw(){put('#ln',esc(DB.school?cfg().name:'تطبيق الروضة'));
     if(!DB.school&&!['act','own'].includes(this.step))this.step='school';
     const back='<button class="btn n" style="align-self:flex-end" data-a="lback">رجوع</button>',st=this.step;
     put('#lr',st==='school'?`<h1>رمز المدرسة</h1><div class="mu">يُطلب مرة واحدة على كل جهاز. للتجربة بأسماء خيالية: ${ltr('DEMO')}</div><input class="inp ltr" id="sc" maxlength="7" style="max-width:320px;font-size:26px;font-weight:800;height:60px;text-transform:uppercase" aria-label="رمز المدرسة" placeholder="RW-0001"><div id="sm" class="b" style="color:var(--re)"></div><button class="btn big" style="align-self:flex-start;padding:0 40px" data-a="school">التالي</button><button class="mu sm" style="background:none;align-self:flex-start;margin-top:auto;min-height:44px" data-a="goown">دخول IGH-SOFT</button>`
@@ -942,9 +948,9 @@ const Tab={
     if(P.length){const m=DB.get('students',P[0].sid),grp=P.filter(x=>{const s=DB.get('students',x.sid);return x===P[0]||(m.phone&&s.phone===m.phone)}),rest=P.filter(x=>!grp.includes(x)),dn=(x,big)=>`<button class="btn g ${big?'':'big'}" style="${big?'width:min(400px,100%);min-height:80px;font-size:34px;border-radius:24px':'width:100%'}" data-a="down" data-i="${x.id}">${ic('ok')}نزل</button>`;
       put('#tm',`<div class="card sp" style="display:flex;align-items:center;justify-content:center;gap:26px;flex-wrap:wrap;overflow:auto;border-radius:32px;box-shadow:0 10px 0 var(--yd)">${grp.map(x=>{const s=DB.get('students',x.sid);return `<div class="col" style="align-items:center;gap:16px;flex:1;min-width:260px">${av(s,140,'pop')}<div class="tname" ${grp.length>1?'style="font-size:clamp(32px,4.2vw,54px)"':''}>${esc(fullName(s))}</div>${dn(x,1)}</div>`}).join('')}<div class="mu" style="width:100%;text-align:center">وليّه ينتظر في الأسفل · النداء ${ltr(hm(P[0].at))}</div></div>${rest.length?`<aside class="col" style="width:320px;overflow:auto;padding-bottom:8px"><h3>نداءات أخرى في الانتظار</h3>${rest.map(x=>{const s=DB.get('students',x.sid);return `<div class="card col" style="padding:14px;box-shadow:0 6px 0 var(--yd)"><div class="row">${av(s,50)}<b class="big">${esc(fullName(s))}</b></div>${dn(x)}</div>`}).join('')}</aside>`:''}`)
     }else{const dl=S.callsToday().filter(x=>x.cid===c.id&&x.sess===i&&x.downAt).sort((a,b)=>b.downAt-a.downAt);
-      put('#tm',`<div class="card sp" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px"><svg class="wig" width="64" height="64" viewBox="0 0 24 24" fill="#FFC83D" stroke="#2B2D42" stroke-width="1.6" aria-hidden="true">${IC.bell}</svg><div class="ltr" style="font-size:clamp(70px,11vw,120px);font-weight:800;line-height:1;color:var(--v)">${t.hm}</div><h2 class="mu">في انتظار النداءات</h2><div class="row wrap" style="justify-content:center;margin-top:12px"><span class="note" style="background:#DDF1E6;color:#146C3C;font-size:17px">الحاضرون: ${kids.length-out}</span><span class="note" style="background:#FFF0D6;font-size:17px">الغائبون: ${out}</span></div></div>
+      put('#tm',`<div class="card sp" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px">${logo(130,1,'wig')}<div class="ltr" style="font-size:clamp(70px,11vw,120px);font-weight:800;line-height:1;color:var(--v)">${t.hm}</div><h2 class="mu">في انتظار النداءات</h2><div class="row wrap" style="justify-content:center;margin-top:12px"><span class="note" style="background:#DDF1E6;color:#146C3C;font-size:17px">الحاضرون: ${kids.length-out}</span><span class="note" style="background:#FFF0D6;font-size:17px">الغائبون: ${out}</span></div></div>
       <aside class="card" style="width:310px;overflow:auto"><h3>من نزل</h3>${dl.map(x=>{const s=DB.get('students',x.sid);return s?`<div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--ln)"><b>${esc(fullName(s))}</b><b style="color:var(--grd)">${ltr(hm(x.downAt))}</b></div>`:''}).join('')||'<div class="mu sm" style="padding-top:10px">لم ينزل أحد بعد في هذا الدوام.</div>'}</aside>`)}
-    put('#tov',!DB.online()?'<div class="off"><h1 style="font-size:52px">لا يوجد اتصال</h1><h2>النداءات لا تصل إلى هذا القسم</h2></div>':!this.started?`<div class="off" style="background:var(--v)"><h1>${esc(c.name)}</h1><h2>اضغط «ابدأ» لتفعيل صوت النداء</h2><button class="btn y" style="min-height:90px;padding:0 70px;font-size:34px;margin-top:20px" data-a="begin">ابدأ</button></div>`:'')}
+    put('#tov',!DB.online()?'<div class="off"><h1 style="font-size:52px">لا يوجد اتصال</h1><h2>النداءات لا تصل إلى هذا القسم</h2></div>':!this.started?`<div class="off" style="background:var(--v)">${logo(170)}<h1>${esc(c.name)}</h1><h2>اضغط «ابدأ» لتفعيل صوت النداء</h2><button class="btn y" style="min-height:90px;padding:0 70px;font-size:34px;margin-top:20px" data-a="begin">ابدأ</button></div>`:'')}
 };
 
 /* ═══════════ 9) مسح البطاقة بالكاميرا ═══════════ */
@@ -1047,7 +1053,7 @@ addEventListener('beforeunload',e=>{if(Form.dirty&&Admin.page==='student')e.prev
 /* ═══════════ 11) التشغيل ═══════════ */
 let view=null,dq=0;
 function mount(){const r=DEV.d.role;view=r==='owner'?Own:Cloud.on&&!Cloud.loaded()?Wait:!DB.school||!r?Login:r==='admin'&&!Tab.preview?Admin:Tab;Dlg.close();Pin.close();$('#app').innerHTML=view.html();if(view===Admin)Admin.mountPage();draw()}
-const Wait={html:()=>'<div class="lock" style="flex-direction:column;gap:14px;text-align:center"><div class="logo wig">★</div><h2>جارٍ تحميل بيانات الروضة...</h2><div id="wm" class="mu"></div></div>',draw(){if(Cloud.loaded()){mount();return}put('#wm',navigator.onLine?'':'لا يوجد اتصال بالإنترنت')}};
+const Wait={html:()=>'<div class="lock" style="flex-direction:column;gap:14px;text-align:center">'+logo(120,1,'wig')+'<h2>جارٍ تحميل بيانات الروضة...</h2><div id="wm" class="mu"></div></div>',draw(){if(Cloud.loaded()){mount();return}put('#wm',navigator.onLine?'':'لا يوجد اتصال بالإنترنت')}};
 const Stop={html:()=>'<div class="lock" style="flex-direction:column;gap:14px;text-align:center"><h2 id="sx"></h2><div class="row wrap"><button class="btn" data-a="retry">إعادة المحاولة</button><button class="btn n" data-a="unact">تغيير المدرسة</button></div></div>',draw(){put('#sx',esc(Cloud.fail))}};
 A.retry=()=>location.reload();
 function draw(){if(dq)return;dq=setTimeout(()=>{dq=0;if(D.on)return;if(Cloud.on&&Cloud.fail&&view!==Stop){view=Stop;Dlg.close();Pin.close();$('#app').innerHTML=Stop.html()}view?.draw();Dlg.o?.draw?.();UI.layer();},0)}
