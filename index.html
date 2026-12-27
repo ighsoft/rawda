@@ -183,7 +183,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 <script>
 'use strict';
 /* ═══════════ 1) أدوات عامة ═══════════ */
-const BUILD='r1-12';
+const BUILD='r1-13';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -381,8 +381,10 @@ const S={
   callOf(sid){return this.active().find(c=>c.sid===sid)},
   given(sid,i=this.idx()){return this.callsToday().find(c=>c.sid===sid&&c.sess===i&&c.status==='given')},
   /* من لم يُستلم بعد في دوام معيّن */
-  left(i){return this.students().filter(s=>this.inShift(s,i)&&!this.lunch(s,i)&&!this.out(s,i)&&!this.given(s.id,i))},
-  closed(i){return !!DB.get('days',today()+'_'+i)},
+  /* بعد الإغلاق لا يُحسب إلا من سُجّل حاضرًا أو متأخرًا ولم يُسلَّم: هذا طفل موجود فعلًا، فيعود الدوام مفتوحًا */
+  left(i){const e=DB.get('days',today()+'_'+i);return this.students().filter(s=>this.inShift(s,i)&&!this.lunch(s,i)&&!this.out(s,i)&&!this.given(s.id,i)&&(!e||/^(in|late)$/.test(this.att(s.id,i)?.state)||this.callsToday().some(c=>c.sid===s.id&&c.sess===i)))},
+  closed(i){return !!DB.get('days',today()+'_'+i)&&!this.left(i).length},
+  eat(i){return this.students().filter(s=>this.inShift(s,i)&&this.lunch(s,i)&&!this.out(s,i)&&!this.given(s.id,i))},
   /* الدوام المعروض: لا ننتقل إلى الدوام التالي ما دام طفل من السابق لم يُسلَّم
      (إلا إذا لم يُستعمل النداء إطلاقًا في الدوام السابق) */
   idx(){const t=parts(DB.now()).min,ss=cfg().sessions;let last=0;
@@ -663,7 +665,7 @@ PG.call={
     put('#gr',L.map(s=>{const out=S.out(s,i),a=S.att(s.id,i),c=cls(s.cid),w=ov>=0&&!out&&!S.lunch(s,i),wt=DB.get('waiting',`${today()}_${i}_${s.id}`);
       const sub=out?(a.state==='just'?`<span style="color:#155FA3">غياب مبرر · ${esc(a.reason)}</span>`:'<span class="mu">غائب · اضغط عند وصوله</span>'):w?`<span style="color:${ov>cfg().grace?'#C8323A':'#8A3F08'}">ينتظر منذ ${ov} د</span>`:a?.state==='late'?`<span style="color:#7A5400">متأخر · وصل ${ltr(hm(a.at))}</span>`:`<span style="color:${esc(c.color)}">${esc(c.name)}${S.lunch(s,i)?' · يبقى للغداء':''}</span>`;
       return `<div class="kid ${out?'out':''} ${w?'wait':''}" data-kid="${s.id}" ${out?'':`data-drag="s:${s.id}"`}><button class="k" data-a="${out?'absdlg':'call'}" data-i="${s.id}">${av(s,56)}<span class="nm">${esc(fullName(s))}</span><span class="xs b">${sub}</span></button>${w?`<div class="kb">${contact(s)}<button class="mini" style="background:#fff;border:2px solid #F5D27A" data-a="wait" data-i="${s.id}">${wt?'✓ مع '+esc(wt.by):'إلى الانتظار'}</button></div>`:''}</div>`}).join('')
-      ||`<div class="mu" style="grid-column:1/-1;text-align:center;padding:40px 10px;font-size:18px;font-weight:700">${closed?'أُغلق '+esc(sessName(i))+' ✓':q?'لا نتيجة لهذا البحث':!S.students().length?'لا يوجد تلاميذ بعد. أضفهم من قسم التلاميذ.':'لا أحد هنا: نودي على الجميع أو سُلِّموا ✓'}</div>`);
+      ||`<div class="mu" style="grid-column:1/-1;text-align:center;padding:40px 10px;font-size:18px;font-weight:700">${closed?'أُغلق '+esc(sessName(i))+' ✓'+(S.eat(i).length?`<br>يبقون للغداء: ${S.eat(i).length}`:''):q?'لا نتيجة لهذا البحث':!S.students().length?'لا يوجد تلاميذ بعد. أضفهم من قسم التلاميذ.':'لا أحد هنا: نودي على الجميع أو سُلِّموا ✓'}</div>`);
     const ST={sent:['#FFF3C4','#6B4E00','أُرسل','#E0B100'],seen:['#DCE9FB','#1D4C8F','وصل إلى القسم','#3B7DD8'],down:['#DDF1E6','#146C3C','نزل ✓','#1F9D57'],late:['#FBE0DE','#9B1C1C','بدون رد منذ '+cfg().red+' ثانية','#C62828']};
     const gv=S.callsToday().filter(c=>c.status==='given'&&c.sess===i).length;
     put('#cl',`<div class="row" style="justify-content:space-between;padding:0 4px"><h2 style="font-size:20px">نداءات اليوم</h2><span class="mu xs">الانتظار: ${act.length} · سُلِّموا: ${gv}</span></div><div class="ls">${act.slice().reverse().map(c=>{const s=DB.get('students',c.sid);if(!s)return '';const lt=Call.late(c),m=ST[lt?'late':c.status],b=sibs(s).filter(x=>S.callOf(x.id));
@@ -1185,13 +1187,14 @@ const Tab={
     if(r)ringBell()},
   draw(){
     const c=cls(this.id()),P=this.pend(),t=parts(DB.now()),i=S.idx(),kids=S.students().filter(s=>s.cid===c.id&&S.inShift(s,i)),out=kids.filter(s=>S.out(s,i)),
-      gone=S.callsToday().filter(x=>x.cid===c.id&&x.sess===i&&(x.downAt||x.status==='given')&&DB.get('students',x.sid)).sort((a,b)=>(b.downAt||b.ts)-(a.downAt||a.ts)),gs=new Set(gone.map(x=>x.sid)),
-      inn=kids.filter(s=>!gs.has(s.id)&&!S.out(s,i)).sort((a,b)=>a.first.localeCompare(b.first,'ar'));
+      gone=S.callsToday().filter(x=>DB.get('students',x.sid)?.cid===c.id&&x.sess===i&&(x.downAt||x.status==='given')&&DB.get('students',x.sid)).sort((a,b)=>(b.downAt||b.ts)-(a.downAt||a.ts)),gs=new Set(gone.map(x=>x.sid)),
+      cl=S.closed(i),done=!!DB.get('days',today()+'_'+i),lf=new Set(done?S.left(i).map(s=>s.id):[]),eat=done?S.eat(i).filter(s=>s.cid===c.id&&!gs.has(s.id)):[],
+      inn=kids.filter(s=>!gs.has(s.id)&&!S.out(s,i)&&(!done||lf.has(s.id))).sort((a,b)=>a.first.localeCompare(b.first,'ar'));
     const pill=(n,l,b,f)=>`<span class="note" style="padding:4px 12px;background:${b};color:${f}">${l}: ${n}</span>`;
     if(this.dr&&(this.dr.i!==i||this.dr.d!==today()||this.dr.cid!==c.id))this.dr=null;
     const sc=$('#tm .ts')?.scrollTop,sn=S.sent(c.id,i);
     $('#tb').classList.toggle('ringing',P.length>0);
-    put('#th',`<div class="row wrap"><span class="tag" style="--c:${esc(c.color)};font-size:22px;padding:2px 18px">${esc(c.name)}</span><b class="sm">${P.length?'نداء من الإدارة':esc(DEV.d.role==='teacher'&&!this.preview?DEV.d.name:DB.list('logins').filter(x=>x.cids.includes(c.id)).map(x=>x.name).join('، '))}</b></div><div class="row wrap">${this.preview?'<button class="btn y" data-a="unprev">رجوع إلى المدير</button>':DEV.d.role==='teacher'?'<button class="btn n" data-a="logout">خروج</button>':''}${pill(inn.length,'في القسم','#DDF1E6','#146C3C')}${pill(gone.length,'نزلوا','#EEE9FF','#5A3FE0')}${pill(out.length,'غائبون','#FFE3E4','#A3262D')}<b class="xs">${this.started?'● الصوت مفعّل':''}</b></div>`);
+    put('#th',`<div class="row wrap"><span class="tag" style="--c:${esc(c.color)};font-size:22px;padding:2px 18px">${esc(c.name)}</span><b class="sm">${P.length?'نداء من الإدارة':esc(DEV.d.role==='teacher'&&!this.preview?DEV.d.name:DB.list('logins').filter(x=>x.cids.includes(c.id)).map(x=>x.name).join('، '))}</b></div><div class="row wrap">${this.preview?'<button class="btn y" data-a="unprev">رجوع إلى المدير</button>':DEV.d.role==='teacher'?'<button class="btn n" data-a="logout">خروج</button>':''}${pill(inn.length,'في القسم','#DDF1E6','#146C3C')}${eat.length?pill(eat.length,'للغداء','#FFF1C2','#6B4E00'):''}${pill(gone.length,'نزلوا','#EEE9FF','#5A3FE0')}${pill(out.length,'غائبون','#FFE3E4','#A3262D')}<b class="xs">${this.started?'● الصوت مفعّل':''}</b></div>`);
     if(P.length){const m=DB.get('students',P[0].sid),grp=P.filter(x=>{const s=DB.get('students',x.sid);return x===P[0]||(m.phone&&s.phone===m.phone)}),rest=P.filter(x=>!grp.includes(x)),dn=(x,big)=>`<button class="btn g ${big?'':'big'}" style="${big?'width:min(400px,100%);min-height:80px;font-size:34px;border-radius:24px':'width:100%'}" data-a="down" data-i="${x.id}">${ic('ok')}نزل</button>`;
       put('#tm',`<div class="card sp" style="display:flex;align-items:center;justify-content:center;gap:26px;flex-wrap:wrap;overflow:auto;border-radius:32px;box-shadow:0 10px 0 var(--yd)">${grp.map(x=>{const s=DB.get('students',x.sid);return `<div class="col" style="align-items:center;gap:16px;flex:1;min-width:260px">${av(s,140,'pop')}<div class="tname" ${grp.length>1?'style="font-size:clamp(32px,4.2vw,54px)"':''}>${esc(fullName(s))}</div>${dn(x,1)}</div>`}).join('')}<div class="mu" style="width:100%;text-align:center">وليّه ينتظر في الأسفل · النداء ${ltr(hm(P[0].at))}</div></div>${rest.length?`<aside class="col" style="width:320px;overflow:auto;padding-bottom:8px"><h3>نداءات أخرى في الانتظار</h3>${rest.map(x=>{const s=DB.get('students',x.sid);return `<div class="card col" style="padding:14px;box-shadow:0 6px 0 var(--yd)"><div class="row">${av(s,50)}<b class="big">${esc(fullName(s))}</b></div>${dn(x)}</div>`}).join('')}</aside>`:''}`)
     }else if(this.dr){
@@ -1201,7 +1204,7 @@ const Tab={
     }else{
       const kid=s=>`<div class="col tk" style="align-items:center;gap:6px;text-align:center">${av(s,72)}<b>${esc(fullName(s))}</b>${S.att(s.id,i)?.state==='late'?`<span class="tag" style="background:#FFF1C2;color:#6B4E00">متأخر ${ltr(hm(S.att(s.id,i).at))}</span>`:''}${S.lunch(s,i)?'<span class="tag" style="background:#FFF1C2;color:#6B4E00">يبقى للغداء</span>':''}${DB.get('waiting',`${today()}_${i}_${s.id}`)?'<span class="tag" style="background:#FFE9D6;color:#8A3D12">في الانتظار</span>':''}</div>`,li=(n,x)=>`<div class="row" style="justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--ln)"><b>${esc(n)}</b>${x}</div>`;
       put('#tm',`<div class="card sp col ts" style="min-width:0;overflow:auto"><div class="row wrap" style="gap:16px">${logo(84,1,'wig')}<div class="sp"><div class="ltr" id="tclk" style="font-size:54px;font-weight:800;line-height:1;color:var(--v)"></div><div class="mu b">في انتظار النداءات</div></div>${kids.length?`<div class="col" style="gap:4px;align-items:center"><button class="btn big ${sn?'s':'y'}" data-a="attopen">${sn?'تعديل الغياب':'تسجيل الغياب'}</button><span class="xs b" style="color:${sn?'var(--grd)':'#8A3F08'}">${sn?'أُرسل '+ltr(hm(sn.at))+' ✓':'لم يُرسل بعد'}</span></div>`:''}</div>
-        <h2>الباقون في القسم <span class="mu">(${inn.length})</span></h2>${inn.length?`<div class="tkids">${inn.map(kid).join('')}</div>`:`<div class="b" style="color:var(--grd);padding:20px 0;font-size:20px">${kids.length?'لم يبق أحد في القسم ✓':'لا يوجد تلاميذ في هذا القسم.'}</div>`}</div>
+        <h2>الباقون في القسم <span class="mu">(${inn.length})</span></h2>${inn.length?`<div class="tkids">${inn.map(kid).join('')}</div>`:`<div class="b" style="color:var(--grd);padding:20px 0;font-size:20px">${cl?'أُغلق '+esc(sessName(i))+' من الإدارة ✓':kids.length?'لم يبق أحد في القسم ✓':'لا يوجد تلاميذ في هذا القسم.'}</div>`}${eat.length?`<h2>يبقون للغداء <span class="mu">(${eat.length})</span></h2><div class="tkids">${eat.map(kid).join('')}</div>`:''}</div>
       <aside class="col" style="width:310px;overflow:auto;padding-bottom:8px"><section class="card"><h3>من نزل (${gone.length})</h3>${gone.map(x=>li(fullName(DB.get('students',x.sid)),`<b class="sm" style="color:var(--grd);white-space:nowrap">${x.status==='given'?'سُلِّم ✓ ':''}${ltr(hm(x.downAt||x.ts))}</b>`)).join('')||'<div class="mu sm" style="padding-top:10px">لم ينزل أحد بعد في هذا الدوام.</div>'}</section>
       <section class="card"><h3>الغائبون (${out.length})</h3>${out.map(s=>li(fullName(s),`<span class="mu sm">${S.att(s.id,i).state==='just'?esc(S.att(s.id,i).reason||'مبرر'):''}</span>`)).join('')||'<div class="mu sm" style="padding-top:10px">لا أحد غائب.</div>'}</section></aside>`);put('#tclk',t.hm)}
     if(sc&&$('#tm .ts'))$('#tm .ts').scrollTop=sc;
