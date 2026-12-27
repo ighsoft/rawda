@@ -178,7 +178,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 <script>
 'use strict';
 /* ═══════════ 1) أدوات عامة ═══════════ */
-const BUILD='r1-09';
+const BUILD='r1-10';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -186,7 +186,7 @@ const p2=n=>String(n).padStart(2,'0');
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const rnd=n=>{const a=new Uint32Array(n);crypto.getRandomValues(a);return [...a].map(x=>x%10).join('')};
 /* نص فيه أرقام تلاميذ: يمنع انقلاب 013_26-1 داخل الجملة العربية */
-const txt=v=>esc(v).replace(/\d{3,}_\d\d(-\d+)?/g,m=>`<span class="ltr">${m}</span>`);
+const txt=v=>esc(v).replace(/\d{3,}_\d\d(-\d+)?|\b[A-Z2-9]{5}-[A-Z2-9]{5}\b/g,m=>`<span class="ltr">${m}</span>`);
 const nKids=n=>n===1?'تلميذ واحد':n===2?'تلميذان':n>2&&n<11?n+' تلاميذ':n+' تلميذًا';
 const ltr=v=>`<span class="ltr">${esc(v)}</span>`;
 /* رقم مغربي بصيغة 0XXXXXXXXX، أو رقم دولي بصيغة +... ، وإلا فارغ */
@@ -439,18 +439,24 @@ const Call={
 const AZ={'&':1,'é':2,'"':3,"'":4,'(':5,'-':6,'è':7,'_':8,'ç':9,'à':0,'°':'_',')':'-'};
 function scanText(v){v=latin(v).trim().replace(/[‐-―−ـ]/g,'-');if(!/\d/.test(v)&&/^[&é"'(\-è_çà°)]{6,}$/.test(v))v=[...v].map(c=>AZ[c]??c).join('');return v}
 const RX=/^(\d{3,}_\d{2})(?:-(\d+))?$/;
-function scan(raw){
-  const m=scanText(raw).match(RX);if(!m)return false;
+/* رمز البطاقة: 10 خانات عشوائية، ليس فيها رقم التلميذ ولا أي تسلسل.
+   بدون 0 O 1 I L (تتشابه)، وبدون A Q W Z M Y (يتغير مكانها بين لوحات المفاتيح فيخطئ القارئ) */
+const CC='BCDEFGHJKNPRSTUVX23456789',CX=/^(?=(?:.*\d){2})[BCDEFGHJKNPRSTUVX2-9]{10}$/;
+const cardOf=v=>{v=latin(v).trim().toUpperCase();if(!/\d/.test(v))v=[...v].map(c=>AZ[c.toLowerCase()]??c).join('');v=v.replace(/[\s-]/g,'');return CX.test(v)?v:''};
+const cshow=c=>c?c.slice(0,5)+'-'+c.slice(5):'';
+/* dev = جاء من قارئ أو كاميرا: رقم التلميذ وحده لا يُقبل منهما، يكتبه المدير بيده فقط */
+function scan(raw,dev){
+  const code=cardOf(raw),m=code?null:scanText(raw).match(RX);if(!code&&!m)return false;
   UI.clearQ();
-  const s=DB.list('students').find(x=>x.num===m[1]);
-  if(!s){UI.red('رقم غير معروف: '+m[0]);return true}
+  const f=code&&Card.find(code),s=code?f&&DB.get('students',f.sid):DB.list('students').find(x=>x.num===m[1]);
+  if(!s){if(code)op('مسح بطاقة غير معروفة '+cshow(code));UI.red(code?`بطاقة غير معروفة: ${cshow(code)}. لم تصدر من هذه الروضة. تحقّق من هوية حاملها.`:'رقم غير معروف: '+m[0]);return true}
   if(s.archived){UI.red(fullName(s)+' مؤرشف ولم يعد في الروضة. تحقّق من هوية حامل البطاقة.');return true}
-  if(m[2]&&(!s.card?.valid||+m[2]!==s.card.ver)){
-    op('مسح بطاقة ملغاة '+m[0]+' — '+fullName(s));
-    UI.red(`بطاقة ملغاة: ${m[0]} — ${fullName(s)}. ${s.card?.valid?'النسخة الصالحة هي '+s.num+'-'+s.card.ver:'لا توجد بطاقة صالحة لهذا الطفل'}. تحقّق من هوية حاملها.`);return true}
+  if(code&&!f.ok){op(`مسح بطاقة ملغاة ${cshow(code)} — ${fullName(s)}`);
+    UI.red(`بطاقة ملغاة: ${cshow(code)} — ${fullName(s)}. ${Card.code(s)?'أُصدرت بطاقة أخرى بعدها':'لا توجد بطاقة صالحة لهذا الطفل'}. تحقّق من هوية حاملها.`);return true}
+  if(m&&(m[2]||dev)){op(`مسح رمز قديم أو مقلّد ${m[0]} — ${fullName(s)}`);UI.red(`${m[0]} ليس رمز بطاقة صالحًا — ${fullName(s)}. البطاقات القديمة لم تعد مقبولة: تحقّق من هوية حاملها، ثم اطبع له بطاقة جديدة.`);return true}
   if(S.out(s)){UI.red(fullName(s)+' مسجل غائبًا. تحقّق قبل أي نداء.');return true}
   const c=S.callOf(s.id);
-  if(c&&c.status==='down'){m[2]?(Call.give(c.id,'حامل بطاقة الطفل (مسح)','card'),UI.toast('سُلِّم '+fullName(s)+' لحامل البطاقة')):Dlg.hand(c.id);return true}
+  if(c&&c.status==='down'){code?(Call.give(c.id,'حامل بطاقة الطفل (مسح)','card'),UI.toast('سُلِّم '+fullName(s)+' لحامل البطاقة')):Dlg.hand(c.id);return true}
   if(c){UI.toast(fullName(s)+': النداء أُرسل، ولم ينزل بعد');return true}
   Call.start(s.id);return true}
 
@@ -511,7 +517,7 @@ const Dlg={
     if(z==='fam'){const l=s.auth?.length?s.auth:[{name:s.parent,rel:'الولي'}];
       this.open(`<h2>تسليم ${esc(fullName(s))}</h2><div class="mu sm">من تسلّمه؟ الأشخاص المسموح لهم:</div><div class="g2">${l.map(a=>b(a.name,a.rel,'fam','#9BE3C3')).join('')}</div>${this.cancel}`);return}
     this.open(`<h2>تسليم ${esc(fullName(s))}</h2><div class="mu sm">الشخص غير موجود في لائحة المسموح لهم. كيف تحققت منه؟</div>
-      ${s.card?.valid?`<button class="opt" style="border-color:#F5D27A;background:#FFFAEB" data-a="give" data-i="${id}" data-k="card" data-t="حامل بطاقة الطفل"><span class="col" style="gap:0"><b>يحمل بطاقة الطفل</b><span class="mu xs">تأكد أن النسخة هي ${ltr(s.num+'-'+s.card.ver)}</span></span></button>`:`<div class="note" style="background:#FFE3E4;color:#A3262D">لا توجد بطاقة صالحة لهذا الطفل. لا تقبل أي بطاقة.</div>`}
+      ${Card.code(s)?`<button class="opt" style="border-color:#F5D27A;background:#FFFAEB" data-a="give" data-i="${id}" data-k="card" data-t="حامل بطاقة الطفل"><span class="col" style="gap:0"><b>يحمل بطاقة الطفل</b><span class="mu xs">تأكد أن الرمز على البطاقة هو ${ltr(cshow(Card.code(s)))}</span></span></button>`:`<div class="note" style="background:#FFE3E4;color:#A3262D">لا توجد بطاقة صالحة لهذا الطفل. لا تقبل أي بطاقة.</div>`}
       <b>أو ولي أمر آخر من الروضة:</b><input class="inp" id="pq" placeholder="ابحث باسم الولي أو الطفل..." autofocus><div id="pl" class="g2" style="max-height:230px;overflow:auto;padding-bottom:6px"></div>${this.cancel}`,{draw:()=>{
       const q=($('#pq')?.value||'').trim(),seen=new Set([s.phone]);
       put('#pl',S.students().filter(x=>!seen.has(x.phone)&&seen.add(x.phone)&&(!q||(x.parent+' '+fullName(x)).includes(q))).slice(0,12).map(x=>b(x.parent,'ولي '+fullName(x),'parent','#F5D27A')).join('')||'<span class="mu">لا نتيجة</span>')}});this.o.draw()},
@@ -524,7 +530,7 @@ const Dlg={
      ${s.health?.length||s.healthNote?`<div class="note" style="background:#FFE3E4;color:#A3262D">ملاحظة صحية: ${esc([...(s.health||[]),s.healthNote].filter(Boolean).join(' · '))}</div>`:''}
      <div class="sm">الولي: <b>${esc(s.parent)}</b> · ${ltr(showPhone(s.phone))}</div>
      ${out?'':`<button class="btn n" data-a="abs" data-i="${sid}">تسجيله غائبًا في ${esc(sessName(S.idx()))}</button>`}
-     ${s.card?.valid?`<button class="btn p" data-a="lost" data-i="${sid}">إبلاغ عن ضياع بطاقته ${ltr(s.num+'-'+s.card.ver)}</button>`:'<div class="note" style="background:var(--bg)">بدون بطاقة استلام صالحة</div>'}${this.cancel}`)},
+     ${Card.code(s)?`<button class="btn p" data-a="lost" data-i="${sid}">إبلاغ عن ضياع بطاقته</button>`:'<div class="note" style="background:var(--bg)">بدون بطاقة استلام صالحة</div>'}${this.cancel}`)},
   /* رمز التأكيد: 4 أرقام عشوائية لكل عملية لا رجعة فيها */
   confirm(title,text,btn,fn){const code=rnd(4);
     this.open(`<h2 style="color:var(--re)">${txt(title)}</h2><div class="mu">${txt(text)} للتأكيد، اكتب الرمز:</div><div class="code">${[...code].map(d=>`<span>${d}</span>`).join('')}</div>
@@ -733,16 +739,24 @@ PG.student={
     put('#fvc',`<div class="row"><h3 class="sp">دفتر التلقيح *</h3></div><div class="row wrap">${C(vb===true,'fvb','1','سُلّمت نسخة منه','#13915F')}${C(vb===false,'fvb','','لم يُسلّم بعد','#C8323A')}</div>${vb===false?'<span class="mu sm">يُحفظ التلميذ، ويبقى في لائحة «ينقصهم الدفتر» حتى يُسلّمه الولي.</span>':''}${!bd?'<span class="note" style="background:#FFF1C2;color:#6B4E00">اكتب تاريخ الازدياد ليعمل التذكير بالتلقيح.</span>':rv.length?`<div class="fld">تلقيحات بلغ سنها: اضغط على ما هو مسجل في الدفتر<div class="row wrap">${rv.map(v=>C(!!d.vac.d[v.id],'fvd',v.id,(d.vac.d[v.id]?'✓ ':'')+v.name,'#13915F')).join('')}</div></div>`:''}`);
     const ph=normPhone($('[data-f=phone]')?.value||''),b=ph?S.students().filter(x=>x.phone===ph&&x.id!==d.id):[];
     put('#fsb',b.length?`<div class="row wrap">${b.map(x=>`<span class="tag" style="--c:${esc(cls(x.cid).color)};font-size:15px">${esc(fullName(x))} · ${esc(cls(x.cid).name)}</span>`).join('')}<span class="mu sm">لأن رقم الولي نفسه</span></div>`:'<span class="mu sm">يظهرون هنا تلقائيًا إذا كان رقم الولي مسجلًا لطفل آخر.</span>');
-    const s=d.id&&DB.get('students',d.id),c=s?.card;
-    put('#fcd',`<div class="row"><h3 class="sp">بطاقة الاستلام</h3><span class="tag" style="background:${c?.valid?'#DDF7EC':'#FFE3E4'};color:${c?.valid?'#0E7048':'#A3262D'}">${c?.valid?'صالحة':'بدون بطاقة صالحة'}</span></div>${!s?'<span class="mu sm">احفظ التلميذ أولًا، ثم اطبع بطاقته من هنا.</span>':`${c?.valid?`<div class="row note" style="background:var(--bg)"><span class="mu">النسخة الحالية</span><b style="font-size:20px">${ltr(s.num+'-'+c.ver)}</b></div>`:''}<div class="row wrap">${c?.valid?`<button class="btn p" data-a="lost" data-i="${s.id}">إبلاغ عن ضياع</button>`:''}<button class="btn sp" data-a="print" data-i="${s.id}">${c?.ver?'طباعة نسخة جديدة':'طباعة البطاقة'}</button></div>${(c?.hist||[]).slice().reverse().map(h=>`<div class="row xs mu" style="justify-content:space-between;border-top:1px dashed var(--ln);padding-top:4px"><b>${ltr(s.num+'-'+h.ver)}</b><span>${esc(h.why?'ملغاة · '+h.why+' · '+fdate(h.off):'صالحة · طُبعت '+fdate(h.on))}</span></div>`).join('')}`}`)}
+    const s=d.id&&DB.get('students',d.id),c=s?.card,cc=s?Card.code(s):'';
+    put('#fcd',`<div class="row"><h3 class="sp">بطاقة الاستلام</h3><span class="tag" style="background:${cc?'#DDF7EC':'#FFE3E4'};color:${cc?'#0E7048':'#A3262D'}">${cc?'صالحة':c?.valid?'بطاقة قديمة: اطبع واحدة جديدة':'بدون بطاقة صالحة'}</span></div>${!s?'<span class="mu sm">احفظ التلميذ أولًا، ثم اطبع بطاقته من هنا.</span>':`${cc?`<div class="row note" style="background:var(--bg)"><span class="mu">رمز البطاقة</span><b style="font-size:20px">${ltr(cshow(cc))}</b></div>`:''}<div class="row wrap">${cc?`<button class="btn p" data-a="lost" data-i="${s.id}">إبلاغ عن ضياع</button>`:''}<button class="btn sp" data-a="print" data-i="${s.id}">${c?.ver?'طباعة نسخة جديدة':'طباعة البطاقة'}</button></div>${(c?.hist||[]).slice().reverse().map(h=>`<div class="row xs mu" style="justify-content:space-between;border-top:1px dashed var(--ln);padding-top:4px"><b>النسخة ${ltr(h.ver)}</b><span>${esc(h.why?'ملغاة · '+h.why+' · '+fdate(h.off):(cc?'صالحة · طُبعت ':'رمز قديم غير مقبول · طُبعت ')+fdate(h.on))}</span></div>`).join('')}`}`)}
 };
 /* البطاقة */
 const Card={
-  cancel(s,why){const c=s.card;if(!c?.valid)return s;const n={...c,valid:false,hist:c.hist.map(h=>h.ver===c.ver?{...h,why,off:today()}:h)};DB.set('students',s.id,{card:n});return DB.get('students',s.id)},
-  issue(id){let s=this.cancel(DB.get('students',id),'استُبدلت بنسخة جديدة');const ver=(s.card?.ver||0)+1;
-    DB.set('students',id,{card:{ver,valid:true,hist:[...(s.card?.hist||[]),{ver,on:today()}]}});s=DB.get('students',id);op(`طبع بطاقة ${s.num}-${ver} — ${fullName(s)}`);this.print(s)},
+  /* الرمز في billing وليس في ملف التلميذ: لا تقرؤه أجهزة الأقسام */
+  code(s){return s?.card?.valid&&DB.get('billing',s.id)?.card?.code||''},
+  find(c){for(const b of DB.list('billing')){if(b.card?.code===c)return {sid:b.id,ok:!!DB.get('students',b.id)?.card?.valid};if(b.card?.old?.includes(c))return {sid:b.id,ok:false}}return null},
+  /* رمز جديد: عشوائي من المتصفح، ويُعاد إذا سبق استعماله في أي بطاقة، حتى الملغاة */
+  make(){for(;;){let o='';while(o.length<10){const [x]=crypto.getRandomValues(new Uint8Array(1));if(x<250)o+=CC[x%25]}if(CX.test(o)&&!this.find(o))return o}},
+  cancel(s,why){const c=s.card,b=DB.get('billing',s.id)?.card;if(b?.code)DB.set('billing',s.id,{card:{code:'',old:[...(b.old||[]),b.code]}});
+    if(!c?.valid)return s;const n={...c,valid:false,hist:c.hist.map(h=>h.ver===c.ver?{...h,why,off:today()}:h)};DB.set('students',s.id,{card:n});return DB.get('students',s.id)},
+  issue(id){if(Cloud.on&&(!Cloud.ready.billing||!DB.online()))return UI.red('إصدار بطاقة يحتاج الإنترنت، للتأكد أن رمزها غير مستعمل.');if(Cloud.on&&Cloud.lapsed())return UI.red('انتهى الاشتراك: لا يمكن إصدار بطاقة. اتصل بـ IGH-SOFT.');
+    let s=this.cancel(DB.get('students',id),'استُبدلت بنسخة جديدة');const ver=(s.card?.ver||0)+1;
+    DB.set('billing',id,{card:{old:DB.get('billing',id)?.card?.old||[],code:this.make()}});
+    DB.set('students',id,{card:{ver,valid:true,hist:[...(s.card?.hist||[]),{ver,on:today()}]}});s=DB.get('students',id);op(`طبع بطاقة ${fullName(s)} · النسخة ${ver}`);this.print(s)},
   qr(t){const q=qrcode(0,'M');q.addData(t);q.make();const n=q.getModuleCount();let d='';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))d+=`M${c+4} ${r+4}h1v1h-1z`;return `<svg viewBox="0 0 ${n+8} ${n+8}" shape-rendering="crispEdges" style="width:23mm;height:23mm;display:block"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`},
-  html(s){const c=cls(s.cid),k=cfg(),code=s.num+'-'+s.card.ver;return `<div class="pc"><div class="h" style="background:#7B5CFF;color:#fff"><span>${esc(k.name)}</span><span style="font-size:2.6mm">بطاقة الاستلام</span></div><div style="flex:1;display:flex;align-items:center;gap:3mm;padding:0 3mm"><div style="width:18mm;height:18mm;border-radius:50%;flex-shrink:0;border:.6mm solid ${esc(c.color)};display:flex;align-items:center;justify-content:center;font-size:8mm;font-weight:800;background:${hue(s.id)} center/cover ${s.photo?`url(${s.photo})`:''}">${s.photo?'':esc(s.first[0])}</div><div style="flex:1;min-width:0;line-height:1.25"><div style="font-size:4.8mm;font-weight:800">${esc(fullName(s))}</div><div style="font-size:2.8mm;color:#6B6F85">${ltr(s.fr||'')}</div><div style="margin-top:1mm;font-size:3mm;font-weight:800"><span style="background:${esc(c.color)};color:#fff;border-radius:9mm;padding:0 2mm">${esc(c.name)}</span> ${ltr(s.num)}</div></div><div style="text-align:center;font-size:2.4mm;font-weight:700">${this.qr(code)}${ltr(code)}</div></div><div style="height:2mm;background:${esc(c.color)}"></div></div>
+  html(s){const c=cls(s.cid),k=cfg(),code=this.code(s);return `<div class="pc"><div class="h" style="background:#7B5CFF;color:#fff"><span>${esc(k.name)}</span><span style="font-size:2.6mm">بطاقة الاستلام</span></div><div style="flex:1;display:flex;align-items:center;gap:3mm;padding:0 3mm"><div style="width:18mm;height:18mm;border-radius:50%;flex-shrink:0;border:.6mm solid ${esc(c.color)};display:flex;align-items:center;justify-content:center;font-size:8mm;font-weight:800;background:${hue(s.id)} center/cover ${s.photo?`url(${s.photo})`:''}">${s.photo?'':esc(s.first[0])}</div><div style="flex:1;min-width:0;line-height:1.25"><div style="font-size:4.8mm;font-weight:800">${esc(fullName(s))}</div><div style="font-size:2.8mm;color:#6B6F85">${ltr(s.fr||'')}</div><div style="margin-top:1mm;font-size:3mm;font-weight:800"><span style="background:${esc(c.color)};color:#fff;border-radius:9mm;padding:0 2mm">${esc(c.name)}</span> ${ltr(s.num)}</div></div><div style="text-align:center;font-size:2.4mm;font-weight:700">${this.qr(code)}${ltr(cshow(code))}</div></div><div style="height:2mm;background:${esc(c.color)}"></div></div>
    <div class="pc"><div class="h" style="background:#FFC83D">تعليمات</div><div style="flex:1;padding:2.5mm 3.5mm;font-size:2.8mm;line-height:1.55;display:flex;flex-direction:column;gap:1.2mm"><div>تُخوّل هذه البطاقة حاملها استلام الطفل المذكور على الوجه الآخر.</div><div>يقدّمها الحامل للإدارة عند الباب، فتُمسح ويُنادى على الطفل مباشرة.</div><div>في حال ضياعها، المرجو إخبار الروضة فورًا لإلغائها.</div><div style="margin-top:auto;display:flex;justify-content:space-between;border-top:.3mm dashed #B4B6C4;padding-top:1mm"><span>هاتف الروضة: ${ltr(showPhone(k.phone)||'...............')}</span><span>صالحة للسنة ${ltr(k.year)}</span></div></div></div>`},
   print(s){$('#print').innerHTML=this.html(s);
     Dlg.open(`<h2>بطاقة ${esc(fullName(s))}</h2><div class="mu sm">تُطبع على ورقة A4 بحجم البطاقة البنكية (الوجه والظهر)، ثم تُقص وتُطوى.</div><div style="overflow:auto;padding:4px"><div class="row" style="width:max-content">${this.html(s)}</div></div><div class="row"><button class="btn big sp" data-a="doprint">طباعة</button><button class="btn n big" data-a="dclose">إغلاق</button></div>`,{sticky:true});$('#dlg .dlg').style.width='760px'}
@@ -981,7 +995,7 @@ const Backup={
     o.data.classes.forEach(d=>put('classes',d));
     o.data.students.forEach(d=>{const cur=DB.get('students',d.id);if(!cur&&DB.list('students').some(x=>x.num===d.num)){n.skip++;out.add(d.id);return}put('students',cur?{...d,card:cur.card}:d)});
     // ما أُدّي لا يرجع إلى الخلف: رصيد التلميذ الموجود يبقى كما هو، وأداءات من حُذف تعود معه
-    const back=new Set();o.data.billing.forEach(d=>{if(out.has(d.id))return;const cur=DB.get('billing',d.id);if(!cur){back.add(d.id);return put('billing',d)}const {paid,...r}=d;put('billing',cur.paid?{...r,paid:cur.paid}:r)});
+    const back=new Set();o.data.billing.forEach(d=>{if(out.has(d.id))return;const cur=DB.get('billing',d.id);if(!cur){back.add(d.id);return put('billing',d)}const {paid,card,...r}=d;if(cur.paid)r.paid=cur.paid;if(cur.card)r.card=cur.card;put('billing',r)});
     (o.payments||[]).forEach(p=>back.has(p.sid)&&put('payments',p));
     o.data.counters.forEach(d=>put('counters',{...d,last:Math.max(d.last,DB.get('counters',d.id)?.last||0)}));
     o.data.staff.forEach(d=>{if(DB.list('staff').some(x=>x.phone===d.phone&&x.id!==d.id)){n.skip++;return}put('staff',d);
@@ -1152,7 +1166,7 @@ const Cam={st:null,async open(){
   try{const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});this.st=st;
     Dlg.open(`<h2>وجّه الكاميرا إلى رمز البطاقة</h2><video id="vd" autoplay playsinline muted style="width:100%;border-radius:18px;background:#000"></video>${Dlg.cancel}`,{cam:true});
     const v=$('#vd');v.srcObject=st;const d=new BarcodeDetector({formats:['qr_code']});
-    const loop=async()=>{if(!Dlg.o?.cam||this.st!==st){this.stop(st);return}try{const r=await d.detect(v);if(r[0]&&RX.test(scanText(r[0].rawValue))){Dlg.close();this.stop(st);scan(r[0].rawValue);return}}catch(e){}setTimeout(loop,200)};loop()
+    const loop=async()=>{if(!Dlg.o?.cam||this.st!==st){this.stop(st);return}try{const r=await d.detect(v);if(r[0]&&(cardOf(r[0].rawValue)||RX.test(scanText(r[0].rawValue)))){Dlg.close();this.stop(st);scan(r[0].rawValue,true);return}}catch(e){}setTimeout(loop,200)};loop()
   }catch(e){UI.red('لم تُفتح الكاميرا. اسمح باستعمالها من إعدادات المتصفح.')}},
   stop(s){s.getTracks().forEach(t=>t.stop())}};
 
@@ -1197,8 +1211,8 @@ const A={
   delst:i=>Admin.need(()=>{const s=DB.get('students',i);Dlg.open(`<h2>إخراج ${esc(fullName(s))} من الروضة؟</h2>${s.archived?'':`<button class="opt" style="border-color:var(--v);background:var(--vl)" data-a="doarch" data-i="${i}"><span><b>أرشفة (موصى به)</b><br><span class="mu sm">يختفي من النداء والقوائم، ويبقى سجله محفوظًا</span></span></button>`}<button class="opt" style="border-color:#FFC9CB" data-a="hard" data-i="${i}"><span><b style="color:var(--re)">حذف نهائي</b><br><span class="mu sm">يُمسح ملفه ولا يمكن استرجاعه. سجلات الخروج تبقى</span></span></button>${Dlg.cancel}`)}),
   doarch(i){const c=S.callOf(i),s=DB.get('students',i);if(c)DB.del('calls',c.id);DB.set('students',i,{archived:true,outAt:today()});op('أرشفة: '+fullName(s)+' '+s.num);Dlg.close();UI.toast('أُرشف '+fullName(s))},
   hard(i){const s=DB.get('students',i);Dlg.confirm(`حذف ${fullName(s)} نهائيًا`,'ستُمسح بياناته ولا يمكن استرجاعها.','حذف نهائي',()=>{DB.purge(i).catch(e=>UI.red(Cloud.err(e)));DB.del('billing',i);DB.del('students',i);op('حذف نهائي: '+fullName(s)+' '+s.num)})},
-  lost(i){const s=DB.get('students',i);Dlg.confirm('إلغاء بطاقة '+s.num+'-'+s.card.ver,'تتوقف البطاقة فورًا، ويبقى '+fullName(s)+' بدون بطاقة صالحة.','إلغاء البطاقة الآن',()=>{Card.cancel(s,'ضياع');op('إبلاغ عن ضياع بطاقة '+s.num+'-'+s.card.ver+' — '+fullName(s))})},
-  print(i){const s=DB.get('students',i);if(s.card?.valid)Dlg.open(`<h2>إصدار نسخة جديدة؟</h2><div class="mu">البطاقة الحالية ${ltr(s.num+'-'+s.card.ver)} ستُلغى فورًا.</div><div class="row"><button class="btn sp" data-a="issue" data-i="${i}">إصدار النسخة ${s.card.ver+1}</button>${Dlg.cancel}</div>`);else Card.issue(i)},issue:i=>Card.issue(i),doprint:()=>window.print(),
+  lost(i){const s=DB.get('students',i);Dlg.confirm('إلغاء بطاقة '+fullName(s),'تتوقف البطاقة فورًا، ويبقى '+fullName(s)+' بدون بطاقة صالحة.','إلغاء البطاقة الآن',()=>{Card.cancel(s,'ضياع');op(`إبلاغ عن ضياع بطاقة ${fullName(s)} · النسخة ${s.card.ver}`)})},
+  print(i){const s=DB.get('students',i);if(Card.code(s))Dlg.open(`<h2>إصدار نسخة جديدة؟</h2><div class="mu">البطاقة الحالية ${ltr(cshow(Card.code(s)))} ستُلغى فورًا، وتأخذ الجديدة رمزًا آخر.</div><div class="row"><button class="btn sp" data-a="issue" data-i="${i}">إصدار النسخة ${s.card.ver+1}</button>${Dlg.cancel}</div>`);else Card.issue(i)},issue:i=>Card.issue(i),doprint:()=>window.print(),
   cok(){const f=Dlg.o.fn;if(latin($('#cc').value)!==Dlg.o.code)return;Dlg.close();f()},okcl:()=>Dlg.o.save(),pickc:i=>Dlg.o.pick(i),
   edcl:i=>PG.classes.edit(i),edte:i=>PG.classes.teacher(i),pair:i=>PG.classes.pair(i),unpair(i){DB.list('tablets').filter(t=>t.cid===i).forEach(t=>DB.del('tablets',t.id));op('فك ربط تاب '+cls(i).name)},
   rmcl(i){const n=DB.list('students').filter(s=>s.cid===i).length;if(n)return UI.red(`لا يمكن حذف قسم فيه ${nKids(n)} (مع الأرشيف). انقلهم أولًا.`);const c=cls(i);Dlg.confirm('حذف '+c.name,'يُفك ربطه بالأساتذة والتاب.','حذف القسم',()=>{A.unpair(i);['staff','logins'].forEach(k=>DB.list(k).forEach(t=>t.cids.includes(i)&&DB.set(k,t.id,{cids:t.cids.filter(x=>x!==i)})));DB.del('classes',i);op('حذف قسم: '+c.name);if(UI.fcls===i)UI.fcls='all'})},
@@ -1216,19 +1230,23 @@ const A={
   prev(i){UI.t=null;Dlg.close();if(Admin.page==='student')Form.dirty=false;Tab.preview=true;Tab.cid=i;mount()},unprev(){Tab.preview=false;Admin.page='call';mount()}
 };
 addEventListener('click',e=>{if(D.skip){D.skip=false;e.preventDefault();return}const t=e.target.closest('[data-a]');if(e.target.closest('a[href]')||!t||t.disabled||!t.dataset.a)return;audio();A[t.dataset.a]?.(t.dataset.i,e,t)});
+/* القارئ يكتب مثل لوحة مفاتيح: نقرأ مكان الزر نفسه، فيعمل حتى لو كانت لوحة الحاسوب عربية أو فرنسية */
+const KB={s:'',t:0,f:0,key(e){if(e.key.length!==1)return false;const d=e.timeStamp-this.t,g=/^(?:Key|Digit|Numpad)([A-Z0-9])$/.exec(e.code);this.t=e.timeStamp;if(d>120)this.s='';this.f=d<40?this.f+1:0;
+  if(g)this.s=(this.s+g[1]).slice(-10);if(!CX.test(this.s)||!Card.find(this.s))return false;const c=this.s;this.s='';clearTimeout(scT);scan(c,true);return true}};
 addEventListener('keydown',e=>{Admin.touch=Date.now();
+  if(DEV.d.role==='admin'&&view===Admin&&Admin.page==='call'&&!Dlg.o&&!Admin.locked()&&!e.ctrlKey&&!e.metaKey&&KB.key(e)){e.preventDefault();return}
   if(e.key==='Escape'){Dlg.close();$('#side')?.classList.remove('open');return}
   const inF=/INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
   if(Pin.o&&$('#pin')&&!inF){const k=latin(e.key);if(/^\d$/.test(k)){Pin.key(k);e.preventDefault();return}if(e.key==='Backspace'){Pin.key('x');return}}
   if((e.key==='Enter'||e.key===' ')&&e.target.matches('[role=button]')){e.preventDefault();e.target.click();return}
-  if(e.key==='Enter'&&inF){if(e.target.id==='q'){clearTimeout(scT);const v=e.target.value;if(Admin.page==='call'&&!scan(v)&&v.trim()){const k=document.querySelectorAll('#gr .k');if(k.length===1){UI.clearQ();k[0].click()}}}
+  if(e.key==='Enter'&&inF){if(e.target.id==='q'){clearTimeout(scT);const v=e.target.value,dev=KB.f>=5;KB.f=0;if(Admin.page==='call'&&!scan(v,dev)&&v.trim()){const k=document.querySelectorAll('#gr .k');if(k.length===1){UI.clearQ();k[0].click()}}}
     else if(e.target.id==='sc')A.school();else if(e.target.id==='tp')A.phone();else if(e.target.id==='ap')A.act();else if(e.target.id==='cc')A.cok();return}
   // القارئ يعمل حتى لو لم تكن خانة البحث محددة
   if(!inF&&!Dlg.o&&!Tab.preview&&DEV.d.role==='admin'&&Admin.page==='call'&&e.key.length===1&&e.key!==' '&&!e.ctrlKey&&!e.metaKey)$('#q')?.focus()});
 let scT;
 addEventListener('input',e=>{const t=e.target;Admin.touch=Date.now();
   if(t.tagName==='INPUT'&&!/password|email|time|date/.test(t.type)&&/[٠-٩۰-۹]/.test(t.value)){const p=t.selectionStart;t.value=latin(t.value);try{t.setSelectionRange(p,p)}catch(x){}}
-  if(t.id==='q'){UI.q=t.value;clearTimeout(scT);if(Admin.page==='call'){const m=scanText(t.value).match(RX);if(m&&m[2])scT=setTimeout(()=>scan(t.value),150)}draw()}
+  if(t.id==='q'){UI.q=t.value;clearTimeout(scT);if(Admin.page==='call'){const m=scanText(t.value).match(RX);if(cardOf(t.value)||m&&m[2])scT=setTimeout(()=>scan(t.value),150)}draw()}
   else if(t.id==='pq')Dlg.o.draw();
   else if(t.id==='cc'){t.value=t.value.replace(/\D/g,'');$('#cok').disabled=t.value!==Dlg.o.code}
   else if(t.dataset.f){Form.dirty=true;t.classList.remove('bad');if(t.dataset.f==='phone'||t.dataset.f==='birth')draw()}
@@ -1266,7 +1284,7 @@ async function seed(){
   for(const [i,name,phone,pin,cids] of [['t1','سناء','0600000014','2580',['c1']],['t2','مريم','0600000052','2581',['c2']],['t3','هدى','0700000030','2582',['c3','c2']]]){DB.set('staff',i,{name,phone,sex:'f',cids,job:'teacher'});DB.set('logins',i,{name,phone,cids,pin:await mkPin(pin)})}
   const R=[['ياسين','بناني','Yassine','Bennani','c1','m','كريم بناني','0600000021','كريم:الأب,فاطمة:الأم,عبد الله:الجد'],['آدم','العلوي','Adam','Alaoui','c1','m','سعاد العلوي','0600000047','سعاد:الأم,يوسف:الأب'],['ريم','الإدريسي','Rim','Idrissi','c1','f','هشام الإدريسي','0700000005','هشام:الأب'],['يوسف','التازي','Youssef','Tazi','c1','m','خالد التازي','0600000033','خالد:الأب,منى:الأم'],['سلمى','بناني','Salma','Bennani','c2','f','كريم بناني','0600000021','كريم:الأب,فاطمة:الأم,عبد الله:الجد'],['إيناس','المرابط','Inès','Mrabet','c2','f','نادية المرابط','0600000088','نادية:الأم'],['حمزة','الفاسي','Hamza','El Fassi','c2','m','رشيد الفاسي','0700000016','رشيد:الأب,سميرة:الأم'],['مريم','الصقلي','Meryem','Sqalli','c2','f','أمين الصقلي','0600000071','أمين:الأب'],['عمر','بنجلون','Omar','Benjelloun','c3','m','ليلى بنجلون','0600000039','ليلى:الأم'],['زينب','الشرقاوي','Zineb','Cherkaoui','c3','f','عادل الشرقاوي','0600000062','عادل:الأب'],['أنس','الحسني','Anas','Hassani','c3','m','جميلة الحسني','0600000093','جميلة:الأم'],['نور الهدى','العمراني','Nour El Houda','Amrani','c3','f','طارق العمراني','0600000055','طارق:الأب']];
   const d=today();
-  R.forEach((r,n)=>{const i='s'+(n+1);DB.set('students',i,{num:p3(n+1)+'_26',first:r[0],last:r[1],fr1:r[2],fr2:r[3],fr:r[2]+' '+r[3],cid:r[4],sex:r[5],parent:r[6],phone:r[7],phone2:'',auth:r[8].split(',').map(x=>({name:x.split(':')[0],rel:x.split(':')[1]})),shift:'both',lunch:n===6,health:n===1?['حساسية']:[],healthNote:n===1?'الفول السوداني':'',reg:'2026-09-01',birth:`${2024-Math.floor(n/4)}-0${n%9+1}-12`,vac:{book:n%5!==4,d:n<4?{}:{v18:'2026-09-01'}},card:n===0?{ver:2,valid:true,hist:[{ver:1,on:'2026-09-05',why:'ضياع',off:'2026-10-10'},{ver:2,on:'2026-10-10'}]}:{ver:1,valid:true,hist:[{ver:1,on:'2026-09-05'}]}});DB.set('billing',i,{fee:600+50*(n%3),disc:n===4?100:null,sv:n%4===0?{bus:150}:{},part:n%3===0})});
+  R.forEach((r,n)=>{const i='s'+(n+1);DB.set('students',i,{num:p3(n+1)+'_26',first:r[0],last:r[1],fr1:r[2],fr2:r[3],fr:r[2]+' '+r[3],cid:r[4],sex:r[5],parent:r[6],phone:r[7],phone2:'',auth:r[8].split(',').map(x=>({name:x.split(':')[0],rel:x.split(':')[1]})),shift:'both',lunch:n===6,health:n===1?['حساسية']:[],healthNote:n===1?'الفول السوداني':'',reg:'2026-09-01',birth:`${2024-Math.floor(n/4)}-0${n%9+1}-12`,vac:{book:n%5!==4,d:n<4?{}:{v18:'2026-09-01'}},card:n===0?{ver:2,valid:true,hist:[{ver:1,on:'2026-09-05',why:'ضياع',off:'2026-10-10'},{ver:2,on:'2026-10-10'}]}:{ver:1,valid:true,hist:[{ver:1,on:'2026-09-05'}]}});DB.set('billing',i,{fee:600+50*(n%3),disc:n===4?100:null,sv:n%4===0?{bus:150}:{},part:n%3===0,card:{code:Card.make(),old:n===0?[Card.make()]:[]}})});
   DB.set('counters','num_26',{last:12});DB.set('settings','demo',{offset:0});DB.set('attendance',d+'_0_s3',{sid:'s3',state:'absent',at:DB.now()});DB.set('attendance',d+'_1_s3',{sid:'s3',state:'absent',at:DB.now()})}
 const p3=n=>String(n).padStart(3,'0');
 async function demoOpen(){DB.open('DEMO');if(!DB.get('secure','admin'))await seed();DEV.save({school:'DEMO',kind:null})}
