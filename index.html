@@ -183,7 +183,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 <script>
 'use strict';
 /* ═══════════ 1) أدوات عامة ═══════════ */
-const BUILD='r1-13';
+const BUILD='r1-14';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -556,6 +556,12 @@ const ringBell=()=>{[0,.9].forEach(b=>[[784,0],[988,.18],[1319,.36]].forEach(([f
 /* ═══════════ 6) الدخول ═══════════ */
 const Login={
   step:'role',kind:'admin',
+  /* over: دخول الأستاذ من تاب مربوط. الربط محفوظ، والنداء أو السكون دقيقة يعيد شاشة القسم */
+  over:false,used:0,
+  tin(){this.over=true;this.used=Date.now();this.step='phone';mount();$('#tp')?.focus()},
+  tout(){this.over=false;this.step='role';mount()},
+  tick(){const n=Date.now();if(this.over){if(Tab.pend().length||!DB.online()||n-this.used>60000)this.tout()}
+    else if(DEV.d.home&&view===Tab&&!Tab.dr&&!Tab.pend().length&&n-this.used>600000)A.logout()},
   async run(fn){const b=$('#ab');if(b.disabled)return;b.disabled=true;put('#sm','');try{await fn()}catch(e){if($('#ab')){$('#ab').disabled=false;$('#sm')._h=null;put('#sm',esc(e.msg||Cloud.err(e)))}}},
   html(){return `<div class="login"><div class="l">${logo(132,0,'lglogo')}<div style="font-size:clamp(24px,3.4vw,42px);font-weight:800;line-height:1.15" id="ln"></div><div class="x" style="font-size:18px;color:#EDE8FF">مرحبًا بك. اختر من أنت للدخول.</div>
     ${DB.school==='DEMO'?`<div class="dn" style="margin-top:auto;background:rgba(255,255,255,.14);border-radius:18px;padding:14px 16px;font-size:14px;line-height:1.7"><b>نسخة تجريبية ${BUILD}</b><br>البيانات محفوظة على هذا الجهاز فقط، والأسماء خيالية.<br>المدير: ${ltr('1234')} في أول دخول<br>الأستاذة سناء: ${ltr('0600000014')} والرمز ${ltr('2580')}</div>`:'<div style="margin-top:auto"></div>'}<div class="x ltr" style="color:#D9CCFF;font-size:13px">IGH-SOFT</div></div><div class="r" id="lr"></div></div>`},
@@ -566,7 +572,7 @@ const Login={
     :st==='re'?`<h1>${esc(DEV.d.role==='tablet'?DEV.d.name||'تاب القسم':DEV.d.role==='teacher'?DEV.d.name:'جهاز الإدارة')}</h1><div class="mu">المدرسة ${ltr(DEV.d.school)}. ربط هذا الجهاز محفوظ، وانتهى الدخول فقط. أدخل كلمة المرور ليعود كما كان.</div><label class="fld" style="max-width:380px">${DEV.d.kind==='admin'?'كلمة مرور جهاز الإدارة':'كلمة مرور أجهزة الأقسام'}<input class="inp ltr" type="password" id="ap" autocomplete="off"></label><div id="sm" class="b" style="color:var(--re)" role="alert"></div><div class="row wrap"><button class="btn big" id="ab" style="padding:0 40px" data-a="act">دخول</button><button class="btn n big" data-a="retry">إعادة المحاولة</button></div><button class="btn n" style="min-height:44px;align-self:flex-start;margin-top:auto" data-a="unact">تغيير المدرسة</button>`
     :st==='act'?`${back}<h1>تفعيل هذا الجهاز</h1><div class="mu">مرة واحدة فقط. كلمة المرور من IGH-SOFT.</div><b>أين سيُستعمل هذا الجهاز؟</b><div class="row wrap">${Form.chip(this.kind==='admin','akind','admin','جهاز الإدارة')}${Form.chip(this.kind==='board','akind','board','داخل القسم (تاب أو أستاذ)')}</div><label class="fld" style="max-width:380px">كلمة المرور<input class="inp ltr" type="password" id="ap" autocomplete="off"></label><div id="sm" class="b" style="color:var(--re)" role="alert"></div><button class="btn big" id="ab" style="align-self:flex-start;padding:0 40px" data-a="act">تفعيل</button>`
     :st==='role'?`<h1>من أنت؟</h1><div class="g3">${[['admin','المدير','★','#7B5CFF','رمز سري من 4 أرقام'],['teacher','أستاذ(ة)','✎','#E5484D','الهاتف + رمز من 4 أرقام'],['tablet','ربط تاب بقسم','▭','#13915F','رمز من 6 أرقام من المدير']].filter(r=>!Cloud.on||(r[0]==='admin')===(Cloud.role==='admin')).map(r=>`<button class="role" style="--c:${r[3]}" data-a="role" data-i="${r[0]}"><span class="o">${r[2]}</span><span><b style="font-size:23px;display:block">${r[1]}</b><span class="mu sm">${r[4]}</span></span></button>`).join('')}</div><div class="mu sm" style="margin-top:auto">التاب المربوط بقسم لا يمر من هذه الشاشة: يفتح مباشرة على شاشة النداء. <button class="btn n" style="min-height:44px" data-a="unact">تغيير المدرسة</button></div>`
-    :st==='phone'?`${back}<h1>دخول الأستاذ(ة)</h1><label class="fld" style="max-width:360px">رقم هاتفك<input class="inp ltr" id="tp" inputmode="tel" autocomplete="tel"></label><div id="sm" class="b" style="color:var(--re)"></div><button class="btn big" style="align-self:flex-start;padding:0 40px" data-a="phone">التالي</button>`
+    :st==='phone'?`${back}<h1>دخول الأستاذ(ة)</h1>${this.over?`<div class="mu">يبقى هذا التاب مربوطًا بـ ${esc(cls(DEV.d.cid).name)}، وتصل النداءات كالعادة.</div>`:''}<label class="fld" style="max-width:360px">رقم هاتفك<input class="inp ltr" id="tp" inputmode="tel" autocomplete="tel"></label><div id="sm" class="b" style="color:var(--re)"></div><button class="btn big" style="align-self:flex-start;padding:0 40px" data-a="phone">التالي</button>${this.over?'<button class="btn n" style="min-height:44px;align-self:flex-start;margin-top:auto" data-a="role" data-i="tablet">ربط هذا التاب بقسم آخر</button>':''}`
     :st==='class'?`${back}<h1>اختر القسم</h1><div class="g3">${this.t.cids.map(i=>`<button class="btn big" style="background:${esc(cls(i).color)};min-height:90px;box-shadow:0 5px 0 rgba(43,45,66,.25)" data-a="tclass" data-i="${i}">${esc(cls(i).name)}</button>`).join('')}</div>`
     :`${back}<div id="pin"></div>`);
     if(st==='pin'&&!$('#pin').innerHTML)Pin.draw()},
@@ -586,8 +592,10 @@ const Login={
   phone(){const p=normPhone($('#tp').value),t=DB.list('logins').find(x=>x.phone===p&&p);
     if(!t){put('#sm',p?'هذا الرقم غير مسجل عند المدير':'رقم هاتف غير صحيح');return}
     this.t=t;this.pin({len:4,guard:true,title:'مرحبًا '+t.name,hint:'رمز الدخول الذي أعطاك المدير',done:async c=>{if(!await okPin(t.pin,c))return 'رمز خاطئ';
-      if(!t.cids.length)return 'لست مرتبطًا بأي قسم. اتصل بالمدير';if(t.cids.length===1)this.enter({role:'teacher',tid:t.id,name:t.name,cid:t.cids[0]});else this.go('class');return true}})},
-  enter(d){Pin.close();DEV.save({cid:null,name:null,tid:null,...d});this.step='role';mount()}
+      if(!t.cids.length)return 'لست مرتبطًا بأي قسم. اتصل بالمدير';
+      if(this.over){const h={cid:DEV.d.cid,name:DEV.d.name};if(!t.cids.includes(h.cid))return 'لست مرتبطًا بـ '+cls(h.cid).name+'. اتصل بالمدير';this.used=Date.now();this.enter({role:'teacher',tid:t.id,name:t.name,cid:h.cid,home:h});return true}
+      if(t.cids.length===1)this.enter({role:'teacher',tid:t.id,name:t.name,cid:t.cids[0]});else this.go('class');return true}})},
+  enter(d){Pin.close();this.over=false;DEV.save({cid:null,name:null,tid:null,home:null,...d});this.step='role';mount()}
 };
 /* اختيار رمز جديد مرتين */
 const newPin=(fn,title='الرمز الجديد')=>({len:4,title,hint:'اختر 4 أرقام لا يعرفها غيرك',done:async a=>{
@@ -1175,13 +1183,14 @@ const Tab={
     DB.set('attendance',K('c_'+D.cid,D.i),{cid:D.cid,sent:true,at:n,abs,by});op(`إرسال غياب ${cls(D.cid).name}: ${abs}`);this.dr=null;UI.toast('أُرسل الغياب إلى الإدارة')},
   /* هل ما زال هذا الجهاز مربوطًا؟ نخرج فقط إذا أكد الخادم نفسه أن المدير فك الربط، لا لأن البيانات تأخرت */
   chk:0,miss:0,async still(){const r=DEV.d.role;if(view!==this||this.preview||!/^(tablet|teacher)$/.test(r)||!DB.online())return;
-    const T=r==='tablet',gone=x=>T?!x:!x?.cids?.includes(DEV.d.cid),c=T?'tablets':'logins',id=T?DEV.d.id:DEV.d.tid;if(!gone(DB.get(c,id))){this.miss=0;return}if(Date.now()-this.chk<3000)return;this.chk=Date.now();
-    let x;try{x=await DB.fetch(c,id)}catch(e){return}if(!gone(x))this.miss=0;else if((++this.miss>=3||!Cloud.on)&&DEV.d.role===r){this.miss=0;A.logout()}},
+    const d=DEV.d,tb=['tablets',d.id,x=>!x],lg=['logins',d.tid,x=>!x?.cids?.includes(d.cid)],q=(r==='tablet'?[tb]:d.home?[tb,lg]:[lg]).find(([c,i,g])=>g(DB.get(c,i)));
+    if(!q){this.miss=0;return}if(Date.now()-this.chk<3000)return;this.chk=Date.now();
+    let x;try{x=await DB.fetch(q[0],q[1])}catch(e){return}if(!q[2](x))this.miss=0;else if((++this.miss>=3||!Cloud.on)&&DEV.d.role===r){this.miss=0;if(q===tb)DEV.save({home:null});A.logout()}},
   begin(){this.started=true;audio();ringBell();this.lock();draw()},
   async lock(){try{this.wake=await navigator.wakeLock?.request('screen')}catch(e){}},
   pend(){return S.active().filter(c=>c.cid===this.id()&&c.status!=='down')},
   tick(){ // الرنين والتأكيد بأن النداء ظهر على الشاشة
-    if(DEV.d.role==='tablet'&&!this.preview&&Date.now()-this.beat>120000&&DB.online()&&DB.get('tablets',DEV.d.id)){this.beat=Date.now();if(Cloud.on)FB.updateDoc(Cloud.ref('tablets',DEV.d.id),{last:DB.real()}).catch(()=>{});else DB.set('tablets',DEV.d.id,{last:Date.now()})}
+    if((DEV.d.role==='tablet'||DEV.d.home)&&!this.preview&&Date.now()-this.beat>120000&&DB.online()&&DB.get('tablets',DEV.d.id)){this.beat=Date.now();if(Cloud.on)FB.updateDoc(Cloud.ref('tablets',DEV.d.id),{last:DB.real()}).catch(()=>{});else DB.set('tablets',DEV.d.id,{last:Date.now()})}
     if(!this.started)return;let r=false;const n=Date.now();
     this.pend().forEach(c=>{const k=c.id+c.ts;if(!this.rung[k]||n-this.rung[k]>=cfg().ring*1000){this.rung[k]=n;r=true}if(!document.hidden)Call.seen(c.id)});
     if(r)ringBell()},
@@ -1194,7 +1203,7 @@ const Tab={
     if(this.dr&&(this.dr.i!==i||this.dr.d!==today()||this.dr.cid!==c.id))this.dr=null;
     const sc=$('#tm .ts')?.scrollTop,sn=S.sent(c.id,i);
     $('#tb').classList.toggle('ringing',P.length>0);
-    put('#th',`<div class="row wrap"><span class="tag" style="--c:${esc(c.color)};font-size:22px;padding:2px 18px">${esc(c.name)}</span><b class="sm">${P.length?'نداء من الإدارة':esc(DEV.d.role==='teacher'&&!this.preview?DEV.d.name:DB.list('logins').filter(x=>x.cids.includes(c.id)).map(x=>x.name).join('، '))}</b></div><div class="row wrap">${this.preview?'<button class="btn y" data-a="unprev">رجوع إلى المدير</button>':DEV.d.role==='teacher'?'<button class="btn n" data-a="logout">خروج</button>':''}${pill(inn.length,'في القسم','#DDF1E6','#146C3C')}${eat.length?pill(eat.length,'للغداء','#FFF1C2','#6B4E00'):''}${pill(gone.length,'نزلوا','#EEE9FF','#5A3FE0')}${pill(out.length,'غائبون','#FFE3E4','#A3262D')}<b class="xs">${this.started?'● الصوت مفعّل':''}</b></div>`);
+    put('#th',`<div class="row wrap"><span class="tag" style="--c:${esc(c.color)};font-size:22px;padding:2px 18px">${esc(c.name)}</span><b class="sm">${P.length?'نداء من الإدارة':esc(DEV.d.role==='teacher'&&!this.preview?DEV.d.name:DB.list('logins').filter(x=>x.cids.includes(c.id)).map(x=>x.name).join('، '))}</b></div><div class="row wrap">${this.preview?'<button class="btn y" data-a="unprev">رجوع إلى المدير</button>':DEV.d.role==='teacher'?`<button class="btn n" data-a="logout">${DEV.d.home?'خروج الأستاذ(ة)':'خروج'}</button>`:DEV.d.role==='tablet'?'<button class="btn s" data-a="tin">دخول الأستاذ(ة)</button>':''}${pill(inn.length,'في القسم','#DDF1E6','#146C3C')}${eat.length?pill(eat.length,'للغداء','#FFF1C2','#6B4E00'):''}${pill(gone.length,'نزلوا','#EEE9FF','#5A3FE0')}${pill(out.length,'غائبون','#FFE3E4','#A3262D')}<b class="xs">${this.started?'● الصوت مفعّل':''}</b></div>`);
     if(P.length){const m=DB.get('students',P[0].sid),grp=P.filter(x=>{const s=DB.get('students',x.sid);return x===P[0]||(m.phone&&s.phone===m.phone)}),rest=P.filter(x=>!grp.includes(x)),dn=(x,big)=>`<button class="btn g ${big?'':'big'}" style="${big?'width:min(400px,100%);min-height:80px;font-size:34px;border-radius:24px':'width:100%'}" data-a="down" data-i="${x.id}">${ic('ok')}نزل</button>`;
       put('#tm',`<div class="card sp" style="display:flex;align-items:center;justify-content:center;gap:26px;flex-wrap:wrap;overflow:auto;border-radius:32px;box-shadow:0 10px 0 var(--yd)">${grp.map(x=>{const s=DB.get('students',x.sid);return `<div class="col" style="align-items:center;gap:16px;flex:1;min-width:260px">${av(s,140,'pop')}<div class="tname" ${grp.length>1?'style="font-size:clamp(32px,4.2vw,54px)"':''}>${esc(fullName(s))}</div>${dn(x,1)}</div>`}).join('')}<div class="mu" style="width:100%;text-align:center">وليّه ينتظر في الأسفل · النداء ${ltr(hm(P[0].at))}</div></div>${rest.length?`<aside class="col" style="width:320px;overflow:auto;padding-bottom:8px"><h3>نداءات أخرى في الانتظار</h3>${rest.map(x=>{const s=DB.get('students',x.sid);return `<div class="card col" style="padding:14px;box-shadow:0 6px 0 var(--yd)"><div class="row">${av(s,50)}<b class="big">${esc(fullName(s))}</b></div>${dn(x)}</div>`}).join('')}</aside>`:''}`)
     }else if(this.dr){
@@ -1235,9 +1244,9 @@ const A={
   vdone(i){const [a,b]=i.split(':'),s=DB.get('students',a),v=cfg().vacs.find(x=>x.id===b);DB.set('students',a,{vac:{...(s.vac||{}),d:{...(s.vac?.d||{}),[b]:today()}}});op(`تلقيح ${fullName(s)}: ${v.name}`);UI.toast('سُجّل تلقيح '+fullName(s))},
   algo(i){Dlg.close();Admin.go(i)},
   attopen:()=>Tab.attOpen(),atttap:i=>Tab.attTap(i),attgo:()=>Tab.attSend(),attx(){Tab.dr=null;draw()},
-  unact(){Dlg.confirm('تغيير المدرسة على هذا الجهاز','ستحتاج كلمة المرور لتفعيله من جديد.','متابعة',async()=>{if(Cloud.on)await Cloud.signOut();DB.school=null;DB.data={};DEV.save({school:null,kind:null,role:null});Login.step='school';mount()})},
-  role:i=>Login.role(i),phone:()=>Login.phone(),lback(){Pin.close();Login.go(DB.school?'role':'school')},tclass:i=>Login.enter({role:'teacher',tid:Login.t.id,name:Login.t.name,cid:i}),pin:i=>Pin.key(i),
-  logout(){if(DEV.d.role==='admin'&&Form.dirty&&Admin.page==='student')return Admin.go('call');DEV.save({role:null,cid:null,name:null,tid:null});Admin.page='call';Admin.unlocked=false;Tab.started=false;mount()},
+  unact(){Dlg.confirm('تغيير المدرسة على هذا الجهاز','ستحتاج كلمة المرور لتفعيله من جديد.','متابعة',async()=>{if(Cloud.on)await Cloud.signOut();DB.school=null;DB.data={};DEV.save({school:null,kind:null,role:null,home:null});Login.over=false;Login.step='school';mount()})},
+  role:i=>Login.role(i),phone:()=>Login.phone(),lback(){Pin.close();if(Login.over)return Login.step==='phone'?Login.tout():Login.go('phone');Login.go(DB.school?'role':'school')},tclass:i=>Login.enter({role:'teacher',tid:Login.t.id,name:Login.t.name,cid:i}),pin:i=>Pin.key(i),
+  logout(){if(DEV.d.role==='admin'&&Form.dirty&&Admin.page==='student')return Admin.go('call');const h=DEV.d.home;if(h){Tab.dr=null;DEV.save({role:'tablet',cid:h.cid,name:h.name,tid:null,home:null});return mount()}DEV.save({role:null,cid:null,name:null,tid:null});Admin.page='call';Admin.unlocked=false;Tab.started=false;mount()},
   menu:()=>$('#side').classList.toggle('open'),nav:i=>Admin.go(i),leave(i){Form.dirty=false;Dlg.close();Admin.go(i,true)},
   veilout(){Form.dirty=false;Admin.go('call',true)},alerts(){$('#side')?.classList.remove('open');Alerts.open()},adone(i){DB.set('alertsDone',i,{at:DB.now()});op('تنبيه تم التعامل معه: '+i.split('_').slice(-2).join(' '));},
   dclose:()=>Dlg.close(),ovclose(i,e,t){if(e.target===t)Dlg.close()},unred(){UI.alert=null;draw()},
@@ -1278,7 +1287,7 @@ const A={
   bksave:()=>Backup.save(),bkgo:()=>Dlg.o.go(),bkpick:()=>pickFile('.json,application/json',f=>Backup.read(f)),
   chpin(){Dlg.pin({len:4,guard:true,title:'الرمز الحالي',hint:'أدخل رمزك الحالي أولًا',done:async c=>{if(!await okPin(DB.get('secure','admin'),c))return 'رمز خاطئ';Dlg.confirm('تغيير رمز المدير','الرمز القديم سيتوقف فورًا.','متابعة',()=>Dlg.pin(newPin(()=>{Dlg.close();UI.toast('تم تغيير الرمز')})));return true}})},
   reset(){Dlg.confirm('إعادة بيانات التجربة','يُمسح كل ما أدخلته على هذا الجهاز.','مسح وإعادة',async()=>{LS.keys().filter(k=>k.startsWith(DB.pre())).forEach(k=>LS.del(k));DB.load();await seed();A.logout()})},
-  begin:()=>Tab.begin(),down:i=>Call.down(i),
+  begin:()=>Tab.begin(),tin:()=>Login.tin(),down:i=>Call.down(i),
   demo(){$('#side').classList.remove('open');Dlg.open(`<h2>أدوات التجربة</h2><div class="mu sm">تختفي هذه النافذة في النسخة الحقيقية.</div><b>شاهد شاشة القسم من هنا:</b><div class="row wrap">${classes().map(c=>`<button class="btn" style="background:${esc(c.color)};box-shadow:0 4px 0 rgba(43,45,66,.25)" data-a="prev" data-i="${c.id}">تاب ${esc(c.name)}</button>`).join('')}</div><div class="mu xs">أو افتح هذا الملف في نافذة ثانية بإضافة ${ltr('?dev=tab')} إلى العنوان، واربطها كتاب حقيقي.</div><b>غيّر ساعة البرنامج:</b><div class="row wrap">${cfg().sessions.map((s,i)=>`<button class="btn s" data-a="tm" data-i="${toMin(s.to)-10}">${ltr('10')} د قبل نهاية ${esc(sessName(i))}</button><button class="btn s" data-a="tm" data-i="${toMin(s.to)+5}">بعد نهايته بـ 5 د</button><button class="btn s" data-a="tm" data-i="${toMin(s.to)+20}">بـ 20 د</button>`).join('')}<button class="btn n" data-a="tm" data-i="">الساعة الحقيقية</button></div><button class="btn n" data-a="dclose">إغلاق</button>`)},
   tm(i){DB.set('settings','demo',{offset:i===''?0:(+i-parts(Date.now()).min)*60000});Dlg.close()},
   prev(i){UI.t=null;Dlg.close();if(Admin.page==='student')Form.dirty=false;Tab.preview=true;Tab.cid=i;mount()},unprev(){Tab.preview=false;Admin.page='call';mount()}
@@ -1326,7 +1335,7 @@ addEventListener('beforeunload',e=>{if(Form.dirty&&Admin.page==='student')e.prev
 
 /* ═══════════ 11) التشغيل ═══════════ */
 let view=null,dq=0;
-function mount(){const r=DEV.d.role;view=Cloud.on&&!Cloud.loaded()?Wait:!DB.school||!r?Login:r==='admin'&&!Tab.preview?Admin:Tab;Dlg.close();Pin.close();$('#app').innerHTML=view.html();if(view===Admin)Admin.mountPage();draw()}
+function mount(){const r=DEV.d.role;view=Cloud.on&&!Cloud.loaded()?Wait:!DB.school||!r||Login.over?Login:r==='admin'&&!Tab.preview?Admin:Tab;Dlg.close();Pin.close();$('#app').innerHTML=view.html();if(view===Admin)Admin.mountPage();draw()}
 const Wait={html:()=>'<div class="lock" style="flex-direction:column;gap:14px;text-align:center">'+logo(120,1,'wig')+'<h2>جارٍ تحميل بيانات الروضة...</h2><div id="wm" class="mu"></div></div>',draw(){if(Cloud.loaded()){mount();return}put('#wm',navigator.onLine?'':'لا يوجد اتصال بالإنترنت')}};
 const Stop={html:()=>'<div class="lock" style="flex-direction:column;gap:14px;text-align:center"><h2 id="sx"></h2><div class="row wrap"><button class="btn" data-a="retry">إعادة المحاولة</button><button class="btn n" data-a="unact">تغيير المدرسة</button></div></div>',draw(){put('#sx',esc(Cloud.fail))}};
 A.retry=()=>location.reload();
@@ -1342,8 +1351,9 @@ async function seed(){
   DB.set('counters','num_26',{last:12});DB.set('settings','demo',{offset:0});DB.set('attendance',d+'_0_s3',{sid:'s3',state:'absent',at:DB.now()});DB.set('attendance',d+'_1_s3',{sid:'s3',state:'absent',at:DB.now()})}
 const p3=n=>String(n).padStart(3,'0');
 async function demoOpen(){DB.open('DEMO');if(!DB.get('secure','admin'))await seed();DEV.save({school:'DEMO',kind:null})}
+['pointerdown','keydown'].forEach(e=>addEventListener(e,()=>{Login.used=Date.now()},true));
 addEventListener('DOMContentLoaded',async()=>{
-  DEV.load();
+  DEV.load();Login.used=Date.now();
   // أجهزة جرّبت النسخة r1-01 المحلية: تبدأ من جديد
   if(DEV.d.school&&DEV.d.school!=='DEMO'&&!DEV.d.kind)DEV.save({school:null,role:null});
   if(DEV.d.role==='owner'){Cloud.init();await Cloud.auth.authStateReady();await FB.signOut(Cloud.auth);DEV.save({role:null,school:null,kind:null})} // لوحة IGH-SOFT انتقلت إلى admin.html
@@ -1356,7 +1366,7 @@ addEventListener('DOMContentLoaded',async()=>{
   navigator.storage?.persist?.().catch(()=>{}); // نطلب من المتصفح ألا يمسح بيانات التطبيق عند امتلاء الذاكرة
   if(DEV.d.school==='DEMO')await demoOpen();else if(DEV.d.school&&!lost)DB.open(DEV.d.school);
   DB.on(draw);mount();
-  setInterval(()=>{DB.poll();Cloud.tick();if(view===Tab)Tab.tick();
+  setInterval(()=>{DB.poll();Cloud.tick();if(view===Tab)Tab.tick();Login.tick();
     Tab.still();
     if(view===Admin)Admin.idle();if(Pin.o?.guard&&Pin.tries().until)Pin.draw();draw()},1000);
 });
