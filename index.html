@@ -166,7 +166,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 <script>
 'use strict';
 /* ═══════════ 1) أدوات عامة ═══════════ */
-const BUILD='r1-03';
+const BUILD='r1-04';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -598,6 +598,7 @@ const Alerts={
     DB.list('tablets').filter(x=>t-x.last>300000).forEach(x=>o.push({id:`${d}_tab_${x.id}`,t:`تاب ${cls(x.cid).name} غير متصل`,n:`آخر نشاط ${hm(x.last)}. النداءات قد لا تصل إلى هذا القسم`}));
     const m=d.slice(0,7),c={};DB.list('logs').forEach(l=>{if(l.type==='exit'&&l.late&&l.date.startsWith(m))c[l.sid]=(c[l.sid]||0)+1});
     Object.entries(c).forEach(([sid,n])=>{const s=DB.get('students',sid);if(n>=3&&s&&!s.archived)o.push({id:`${m}_rep_${sid}`,t:`تأخر استلام ${fullName(s)} ${n} مرات هذا الشهر`,n:`الولي: ${s.parent}`,s})});
+    if(Backup.due())o.push({id:`${d}_backup`,t:Backup.last()?'مر أسبوع بدون نسخة احتياطية':'لم تُنزَّل أي نسخة احتياطية بعد',n:'من الإعدادات ← النسخة الاحتياطية'});
     return o.filter(a=>!DB.get('alertsDone',a.id))},
   open(){Dlg.open('<div class="row"><h2 class="sp">التنبيهات</h2><button class="btn n" data-a="dclose">إغلاق</button></div><div id="al" class="col"></div>',{draw:()=>put('#al',this.list().map(a=>`<div class="col" style="gap:8px;border-radius:16px;padding:10px 12px;background:#FFFBEB;border-right:6px solid #D98A00"><b>${esc(a.t)}</b><span class="mu sm">${esc(a.n)}</span><div class="row wrap">${a.s?contact(a.s):''}<button class="btn n" data-a="adone" data-i="${esc(a.id)}">تم</button></div></div>`).join('')||'<div class="b" style="text-align:center;padding:20px;color:var(--grd)">لا توجد تنبيهات. كل شيء على ما يرام ✓</div>')});Dlg.o.draw()}
 };
@@ -730,7 +731,7 @@ PG.classes={
       pick:x=>{if(x==='f'||x==='m')sex=x;else cids.has(x)?cids.delete(x):cids.add(x);Dlg.o.draw()},
       save:async()=>{const name=$('#tn').value.trim(),phone=normPhone($('#tph').value),pin=latin($('#tpin').value);
         if(!name)return UI.red('اكتب الاسم');if(!phone)return UI.red('رقم الهاتف غير صحيح');if(DB.list('staff').some(x=>x.phone===phone&&x.id!==id))return UI.red('هذا الرقم مسجل لأستاذ(ة) آخر');
-        if((!id||pin)&&!/^\d{4}$/.test(pin))return UI.red('رمز الدخول يجب أن يكون 4 أرقام');
+        if((!DB.get('logins',id)||pin)&&!/^\d{4}$/.test(pin))return UI.red('رمز الدخول يجب أن يكون 4 أرقام');
         const i=id||uid(),rec=pin?await mkPin(pin):DB.get('logins',i).pin,arr=[...cids];DB.set('staff',i,{name,phone,sex,cids:arr,job:'teacher'});DB.set('logins',i,{name,phone,cids:arr,pin:rec});op((id?'تعديل أستاذ(ة): ':'إضافة أستاذ(ة): ')+name);Dlg.close()}});Dlg.o.draw()},
   pair(cid){DB.list('pairs').filter(p=>p.cid===cid||p.exp<DB.real()).forEach(p=>DB.del('pairs',p.id));let code;do code=rnd(6);while(DB.get('pairs',code));DB.set('pairs',code,{cid,exp:DB.real()+600000});
     Dlg.open(`<h2>ربط تاب بـ ${esc(cls(cid).name)}</h2><div class="mu">على التاب: افتح التطبيق ← «ربط تاب بقسم» ← أدخل الرمز</div><div class="ltr" style="align-self:center;font-size:54px;font-weight:800;letter-spacing:6px;color:var(--vd)">${code.slice(0,3)} ${code.slice(3)}</div><div class="mu sm" style="text-align:center">صالح 10 دقائق ولمرة واحدة</div>${Cloud.on?'':`<div class="note" style="background:#FFF1C2;color:#6B4E00">في هذه النسخة التجريبية يعمل الربط بين نوافذ نفس المتصفح فقط. لربط أجهزة مختلفة استعمل رمز مدرسة حقيقي.</div>`}<button class="btn n" data-a="dclose">إغلاق</button>`,{draw:()=>{if(!DB.get('pairs',code)){if(Cloud.on)op('ربط تاب بـ '+cls(cid).name);Dlg.close();UI.toast('تم ربط التاب بـ '+cls(cid).name)}}})}
@@ -753,8 +754,11 @@ PG.settings={
    <section class="card col"><h3>رسالة تأخر الاستلام (واتساب)</h3><textarea class="inp" data-s="waLate" aria-label="نص الرسالة" style="height:120px;padding:10px 14px;resize:vertical;line-height:1.6;font-family:inherit">${esc(c.waLate)}</textarea><span class="mu xs">الخانات: {الولي} {الطفل} {الروضة}</span></section></div><div>
    <section class="card col"><h3>الدوام</h3><div class="row wrap" id="s2"></div><div class="fld"><span id="s2t"></span><div class="row" dir="rtl">${tm(0,'from')}<span>إلى</span>${tm(0,'to')}</div></div><div class="fld" id="s2b">الدوام المسائي<div class="row">${tm(1,'from')}<span>إلى</span>${tm(1,'to')}</div></div><div class="row wrap" id="s3"></div>${f('grace','مهلة الاستلام بعد نهاية الدوام (دقيقة)','dir="ltr" inputmode="numeric" data-n="0-120"')}</section>
    <section class="card col"><h3>النداء</h3><div class="g2">${f('ring','تكرار الرنة (ثانية)','dir="ltr" inputmode="numeric" data-n="10-300"')}${f('red','اللون الأحمر بعد (ثانية)','dir="ltr" inputmode="numeric" data-n="20-600"')}</div><div class="fld">نداء الإخوة<div class="row wrap" id="s4"></div></div></section>
+   <section class="card col"><h3>النسخة الاحتياطية</h3><div id="bk"></div><span class="mu xs">الملف فيه أسماء الأطفال وهواتف أهلهم: احفظه في مكان خاص (مفتاح USB مثلًا) ولا ترسله في مجموعات واتساب.</span></section>
    ${Cloud.on?`<section class="card col"><h3>البرنامج</h3><span class="mu sm">${ltr(DB.school)} · النسخة ${ltr(BUILD)}</span></section>`:`<section class="card col"><h3>النسخة التجريبية ${BUILD}</h3><span class="mu sm">تمسح كل ما على هذا الجهاز وتعيد الأسماء الخيالية ورمز المدير ${ltr('1234')}.</span><button class="btn p" data-a="reset">إعادة بيانات التجربة</button></section>`}</div></div></div>`},
-  draw(){const c=cfg(),C=Form.chip;put('#s1',[1,2,5].map(n=>C(c.autolock===n,'sv','autolock:'+n,n===1?'دقيقة':n===2?'دقيقتين':'5 دقائق')).join(''));
+  draw(){const c=cfg(),C=Form.chip,bl=Backup.last(),off=Backup.busy?'disabled':'';
+    put('#bk',`<div class="col"><b style="color:${Backup.due()?'var(--re)':'inherit'}">${bl?'آخر نسخة: '+ltr(fdate(parts(bl).date)+' '+hm(bl)):'لم تُنزَّل أي نسخة بعد'}</b><button class="btn" data-a="bksave" ${off}>${Backup.busy?'انتظر...':'تنزيل نسخة احتياطية'}</button><button class="btn s" data-a="bkpick" ${off}>استرجاع من نسخة</button></div>`);
+    put('#s1',[1,2,5].map(n=>C(c.autolock===n,'sv','autolock:'+n,n===1?'دقيقة':n===2?'دقيقتين':'5 دقائق')).join(''));
     put('#s2',C(!two(),'sess','1','دوام واحد')+C(two(),'sess','2','دوامان'));put('#s2t',two()?'الدوام الصباحي':'الدوام');$('#s2b').classList.toggle('hide',!two());
     put('#s3',two()?C(c.oneShift,'st','oneShift',(c.oneShift?'✓ ':'')+'حضور دوام واحد لبعض التلاميذ')+C(c.lunch,'st','lunch',(c.lunch?'✓ ':'')+'البقاء وقت الغداء'):'');
     put('#s4',C(c.sib==='ask','sv','sib:ask','بالسؤال')+C(c.sib==='auto','sv','sib:auto','تلقائي'))},
@@ -766,6 +770,69 @@ PG.settings={
     if(ss.some(x=>!x.from||!x.to||x.from>=x.to)||(ss[1]&&ss[1].from<ss[0].to)){UI.red('أوقات الدوام غير منطقية، لم تُحفظ');return}save1({sessions:ss});UI.toast('حُفظ')}
 };
 const save1=p=>DB.set('settings','main',p);
+
+/* ═══════════ 7ب) النسخة الاحتياطية ═══════════
+   لا تحتوي على رمز المدير ولا رموز الأساتذة: رمز من 4 أرقام يمكن كشفه من ملف مسرّب */
+const Backup={
+  COLS:['classes','students','billing','staff','counters'],DAYS:31,busy:false,
+  last:()=>DB.get('settings','backup')?.at||0,
+  due(){return Cloud.on&&Cloud.role==='admin'&&!Cloud.lapsed()&&S.students().length>0&&DB.real()-this.last()>7*864e5},
+  ready(){return !Cloud.on||DB.online()&&['settings','logins',...this.COLS].every(c=>Cloud.ready[c])},
+  async recent(c){const from=parts(DB.now()-this.DAYS*864e5).date;
+    return Cloud.on?(await FB.getDocs(FB.query(Cloud.col(c),FB.where('date','>=',from)))).docs.map(d=>Cloud.inn(c,d.id,d.data())):DB.list(c).filter(x=>x.date>=from)},
+  async save(){
+    if(this.busy)return;if(!this.ready())return UI.red('النسخة الاحتياطية تحتاج الإنترنت.');this.busy=true;draw();
+    try{
+      const o={app:'rawda',v:1,build:BUILD,school:DB.school,name:cfg().name,at:DB.real(),settings:DB.get('settings','main')||{},data:{},history:{days:this.DAYS,logs:await this.recent('logs'),attendance:await this.recent('attendance')}};
+      this.COLS.forEach(c=>o.data[c]=DB.list(c));
+      const p=parts(o.at),a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(o)],{type:'application/json'}));
+      a.href=u;a.download=`rawda_${DB.school}_${p.date}_${p.hm.replace(':','-')}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
+      if(!(Cloud.on&&Cloud.lapsed()))DB.set('settings','backup',{at:o.at});op('تنزيل نسخة احتياطية');UI.toast('نُزّلت النسخة: '+nKids(o.data.students.length));
+    }catch(e){UI.red('لم تُنزَّل النسخة. '+Cloud.err(e))}finally{this.busy=false;draw()}},
+  /* يرمي رسالة واضحة إذا كان الملف غير سليم */
+  parse(t){let o;try{o=JSON.parse(t)}catch(e){}
+    if(o?.app!=='rawda'||!o.data)throw 'هذا الملف ليس نسخة احتياطية من تطبيق الروضة.';
+    if(o.v!==1)throw 'هذه النسخة من إصدار أحدث. حدّث الصفحة ثم أعد المحاولة.';
+    if(o.school!==DB.school)throw `هذه النسخة لمدرسة أخرى (${String(o.school).slice(0,12)}).`;
+    const id=x=>typeof x==='string'&&/^[\w-]{1,60}$/.test(x),str=x=>typeof x==='string',ids=a=>Array.isArray(a)&&a.every(id);
+    const good={classes:x=>str(x.name)&&/^#[0-9a-f]{6}$/i.test(x.color),students:x=>str(x.first)&&str(x.last)&&/^\d{3,}_\d\d$/.test(x.num)&&id(x.cid)&&str(x.phone)&&str(x.parent)&&Array.isArray(x.auth)&&Array.isArray(x.health),
+      billing:x=>['fee','disc'].every(k=>x[k]==null||Number.isFinite(x[k])),staff:x=>str(x.name)&&str(x.phone)&&ids(x.cids),counters:x=>Number.isInteger(x.last)};
+    for(const c of this.COLS)if(!Array.isArray(o.data[c])||!o.data[c].every(x=>x&&id(x.id)&&good[c](x)))throw 'الملف تالف أو معدَّل، لم يُسترجع شيء.';
+    if(!o.settings||typeof o.settings!=='object'||!Number.isFinite(o.at))throw 'الملف تالف أو معدَّل، لم يُسترجع شيء.';
+    return o},
+  /* ما سيُكتب فعلًا. لا يُحذف شيء موجود، ولا تعود بطاقة أُلغيت، ولا يرجع عداد الأرقام إلى الخلف */
+  plan(o){const w=[],n={add:{},upd:{},skip:0,pins:0};
+    const put=(c,d)=>{const cur=DB.get(c,d.id);if(cur&&same(cur,d))return;w.push([c,d]);const k=cur?'upd':'add';n[k][c]=(n[k][c]||0)+1};
+    const out=new Set();
+    o.data.classes.forEach(d=>put('classes',d));
+    o.data.students.forEach(d=>{const cur=DB.get('students',d.id);if(!cur&&DB.list('students').some(x=>x.num===d.num)){n.skip++;out.add(d.id);return}put('students',cur?{...d,card:cur.card}:d)});
+    o.data.billing.forEach(d=>out.has(d.id)||put('billing',d));
+    o.data.counters.forEach(d=>put('counters',{...d,last:Math.max(d.last,DB.get('counters',d.id)?.last||0)}));
+    o.data.staff.forEach(d=>{if(DB.list('staff').some(x=>x.phone===d.phone&&x.id!==d.id)){n.skip++;return}put('staff',d);
+      const l=DB.get('logins',d.id);if(l)put('logins',{...l,name:d.name,phone:d.phone,cids:d.cids});else n.pins++});
+    const main={...o.settings,id:'main'};if(!same(DB.get('settings','main')||{},main)){w.push(['settings',main]);n.set=1}
+    return {w,n}},
+  async read(file){
+    if(!this.ready())return UI.red('الاسترجاع يحتاج الإنترنت.');if(Cloud.on&&Cloud.lapsed())return UI.red('انتهى الاشتراك: لا يمكن الاسترجاع. اتصل بـ IGH-SOFT.');
+    if(file.size>6e7)return UI.red('هذا الملف كبير جدًا، وليس نسخة احتياطية.');
+    let o;try{o=this.parse(await file.text())}catch(e){return UI.red(typeof e==='string'?e:'تعذّر فتح الملف.')}
+    const {w,n}=this.plan(o),p=parts(o.at),T={classes:'الأقسام',students:'التلاميذ',staff:'الأساتذة',billing:'الأقساط'};
+    Dlg.open(`<h2>استرجاع من نسخة</h2><div class="note" style="background:var(--vl)"><b>${esc(o.name||'')}</b> · نسخة يوم ${ltr(fdate(p.date)+' '+p.hm)}</div>
+      ${w.length?`<div class="col" style="gap:4px">${Object.entries(T).map(([k,t])=>`<div class="row"><b class="sp">${t}</b><span class="sm">في الملف ${ltr(o.data[k].length)} · يُضاف ${ltr(n.add[k]||0)} · يتغير ${ltr(n.upd[k]||0)}</span></div>`).join('')}${n.set?'<div class="sm">وتعود الإعدادات كما كانت في النسخة.</div>':''}</div>
+      <div class="mu sm">ما أضفته بعد هذه النسخة يبقى ولا يُحذف. لكن التعديلات اللاحقة على الملفات التي «تتغير» تعود إلى قيمتها القديمة. السجلات والغياب في الملف للاطلاع فقط ولا تُسترجع.</div>
+      ${n.skip?`<div class="note" style="background:#FFE3E4;color:#A3262D">${ltr(n.skip)} لن يُسترجع لأن رقمه مستعمل الآن لشخص آخر.</div>`:''}${n.pins?`<div class="note" style="background:#FFF1C2;color:#6B4E00">${ltr(n.pins)} من الأساتذة يحتاج رمز دخول جديدًا تضعه بعد الاسترجاع.</div>`:''}
+      <div class="row"><button class="btn r big sp" data-a="bkgo">متابعة الاسترجاع</button>${Dlg.cancel}</div>`:`<div class="b" style="color:var(--grd)">كل ما في هذه النسخة موجود الآن كما هو. لا شيء يُسترجع.</div><button class="btn n" data-a="dclose">إغلاق</button>`}`,{sticky:true,
+      go:()=>Dlg.pin({len:4,guard:true,title:'رمز المدير',hint:'لتأكيد الاسترجاع',done:async c=>{if(!await okPin(DB.get('secure','admin'),c))return 'رمز خاطئ';Dlg.confirm('استرجاع نسخة يوم '+fdate(p.date),'تعود البيانات إلى ما في النسخة.','استرجاع',()=>this.write(o));return true}})})},
+  async write(o){
+    if(this.busy)return;this.busy=true;draw();const {w,n}=this.plan(o);let done=0;
+    try{
+      if(!this.ready())throw{code:'offline'};
+      if(Cloud.on)for(let i=0;i<w.length;i+=100){const b=FB.writeBatch(Cloud.db),part=w.slice(i,i+100);part.forEach(([c,d])=>b.set(Cloud.ref(c,d.id),d));await b.commit();done+=part.length}
+      else w.forEach(([c,d])=>{DB.put(c,d.id,d);done++});
+      op(`استرجاع نسخة يوم ${fdate(parts(o.at).date)}: ${done} وثيقة`);if(Admin.page==='settings')Admin.go('settings',true);
+      UI.toast('تم الاسترجاع'+(n.pins?'. ضع رموز الأساتذة من شاشة الأقسام':''));
+    }catch(e){UI.red(`توقف الاسترجاع بعد ${done} من ${w.length}. أعد المحاولة بنفس الملف، فلن يتكرر شيء. `+Cloud.err(e))}finally{this.busy=false;draw()}}
+};
 
 /* ═══════════ 8) شاشة القسم (التاب والأستاذ) ═══════════ */
 const Tab={
@@ -845,6 +912,7 @@ const A={
   ltab(i){PG.logs.tab=i;draw()},
   sv(i){const [k,v]=i.split(':');save1({[k]:k==='autolock'?+v:v})},st:i=>save1({[i]:!cfg()[i]}),
   sess(i){const s=cfg().sessions;if(+i===s.length)return;if(i==='1')save1({sessions:[s[0]]});else{$('[data-t="1.from"]').value='14:00';$('[data-t="1.to"]').value='17:00';if(s[0].to>'14:00')return UI.red('الدوام الأول ينتهي بعد 14:00. عدّل وقته أولًا، ثم أضف الثاني.');save1({sessions:[s[0],{from:'14:00',to:'17:00'}]})}},
+  bksave:()=>Backup.save(),bkgo:()=>Dlg.o.go(),bkpick(){const f=document.createElement('input');f.type='file';f.accept='.json,application/json';f.onchange=()=>f.files[0]&&Backup.read(f.files[0]);f.click()},
   chpin(){Dlg.pin({len:4,guard:true,title:'الرمز الحالي',hint:'أدخل رمزك الحالي أولًا',done:async c=>{if(!await okPin(DB.get('secure','admin'),c))return 'رمز خاطئ';Dlg.confirm('تغيير رمز المدير','الرمز القديم سيتوقف فورًا.','متابعة',()=>Dlg.pin(newPin(()=>{Dlg.close();UI.toast('تم تغيير الرمز')})));return true}})},
   reset(){Dlg.confirm('إعادة بيانات التجربة','يُمسح كل ما أدخلته على هذا الجهاز.','مسح وإعادة',async()=>{LS.keys().filter(k=>k.startsWith(DB.pre())).forEach(k=>LS.del(k));DB.load();await seed();A.logout()})},
   begin:()=>Tab.begin(),down:i=>Call.down(i),
