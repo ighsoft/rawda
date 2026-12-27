@@ -183,7 +183,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 <script>
 'use strict';
 /* ═══════════ 1) أدوات عامة ═══════════ */
-const BUILD='r1-15';
+const BUILD='r1-16';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -435,7 +435,8 @@ const Call={
     const i=S.idx(),rest=sibs(s).filter(b=>S.inShift(b,i)&&!S.lunch(b,i)&&!S.out(b,i)&&!S.callOf(b.id)&&!S.given(b.id,i));
     let ids=[id],names=[s.first],ask=rest;
     if(cfg().sib==='auto'){rest.forEach(b=>{const c=this.make(b.id);if(c){ids.push(c);names.push(b.first)}});ask=[]}
-    UI.toast('تم النداء على '+(names.length>1?names.join(' و'):fullName(s)),{undo:ids,sib:ask.map(b=>b.id)})},
+    if(!DB.online())UI.red('لا يوجد اتصال: النداء لم يصل إلى القسم. نادِ على '+names.join(' و')+' بنفسك، ثم سجّل التسليم كالعادة.');
+    UI.toast((DB.online()?'تم النداء على ':'سُجّل النداء على ')+(names.length>1?names.join(' و'):fullName(s)),{undo:ids,sib:ask.map(b=>b.id)})},
   undo(ids){ids.forEach(i=>{const c=DB.get('calls',i);if(c&&c.status!=='down'&&c.status!=='given')DB.del('calls',i)})},
   cancel(id){const c=DB.get('calls',id);if(!c||c.status==='given')return;DB.del('calls',id);op('إلغاء نداء: '+fullName(DB.get('students',c.sid)||{first:'؟',last:''}))},
   /* تسليم سُجّل بالخطأ. السجل لا يُمسح: يُضاف إليه سطر تراجع */
@@ -699,9 +700,9 @@ PG.call={
       const sub=out?(a.state==='just'?`<span style="color:#155FA3">غياب مبرر · ${esc(a.reason)}</span>`:'<span class="mu">غائب · اضغط عند وصوله</span>'):w?`<span style="color:${ov>cfg().grace?'#C8323A':'#8A3F08'}">ينتظر منذ ${ov} د</span>`:a?.state==='late'?`<span style="color:#7A5400">متأخر · وصل ${ltr(hm(a.at))}</span>`:`<span style="color:${esc(c.color)}">${esc(c.name)}${S.lunch(s,i)?' · يبقى للغداء':''}</span>`;
       return `<div class="kid ${out?'out':''} ${w?'wait':''}" data-kid="${s.id}" ${out?'':`data-drag="s:${s.id}"`}><button class="k" data-a="${out?'absdlg':'call'}" data-i="${s.id}">${av(s,56)}<span class="nm">${esc(fullName(s))}</span><span class="xs b">${sub}</span></button>${w?`<div class="kb">${contact(s)}<button class="mini" style="background:#fff;border:2px solid #F5D27A" data-a="wait" data-i="${s.id}">${wt?'✓ مع '+esc(wt.by):'إلى الانتظار'}</button></div>`:''}</div>`}).join('')
       ||`<div class="mu" style="grid-column:1/-1;text-align:center;padding:40px 10px;font-size:18px;font-weight:700">${closed?'أُغلق '+esc(sessName(i))+' ✓'+(S.eat(i).length?`<br>يبقون للغداء: ${S.eat(i).length}`:''):q?'لا نتيجة لهذا البحث':!S.students().length?'لا يوجد تلاميذ بعد. أضفهم من قسم التلاميذ.':'لا أحد هنا: نودي على الجميع أو سُلِّموا ✓'}</div>`);
-    const ST={sent:['#FFF3C4','#6B4E00','أُرسل','#E0B100'],seen:['#DCE9FB','#1D4C8F','وصل إلى القسم','#3B7DD8'],down:['#DDF1E6','#146C3C','نزل ✓','#1F9D57'],late:['#FBE0DE','#9B1C1C','بدون رد منذ '+cfg().red+' ثانية','#C62828'],lost:['#C62828','#fff','غير موجود في القسم!','#C62828']};
+    const ST={sent:['#FFF3C4','#6B4E00','أُرسل','#E0B100'],seen:['#DCE9FB','#1D4C8F','وصل إلى القسم','#3B7DD8'],down:['#DDF1E6','#146C3C','نزل ✓','#1F9D57'],late:['#FBE0DE','#9B1C1C','بدون رد منذ '+cfg().red+' ثانية','#C62828'],lost:['#C62828','#fff','غير موجود في القسم!','#C62828'],off:['#C62828','#fff','لم يُرسل: لا يوجد اتصال','#C62828']};
     const gv=S.callsToday().filter(c=>c.status==='given'&&c.sess===i&&c.kind!=='stay').length;
-    put('#cl',`<div class="row" style="justify-content:space-between;padding:0 4px"><h2 style="font-size:20px">نداءات اليوم</h2><span class="mu xs">الانتظار: ${act.length} · <button class="mini" style="background:var(--vl);color:var(--vd)" data-a="gvn">سُلِّموا: ${gv}</button></span></div><div class="ls">${act.slice().reverse().map(c=>{const s=DB.get('students',c.sid);if(!s)return '';const lo=S.lost(c),lt=!lo&&Call.late(c),m=ST[lo?'lost':lt?'late':c.status],b=sibs(s).filter(x=>S.callOf(x.id));
+    put('#cl',`<div class="row" style="justify-content:space-between;padding:0 4px"><h2 style="font-size:20px">نداءات اليوم</h2><span class="mu xs">الانتظار: ${act.length} · <button class="mini" style="background:var(--vl);color:var(--vd)" data-a="gvn">سُلِّموا: ${gv}</button></span></div><div class="ls">${act.slice().reverse().map(c=>{const s=DB.get('students',c.sid);if(!s)return '';const lo=S.lost(c),nn=!lo&&c.status==='sent'&&!DB.online(),lt=!lo&&!nn&&Call.late(c),m=ST[lo?'lost':nn?'off':lt?'late':c.status],b=sibs(s).filter(x=>S.callOf(x.id));
       return `<div class="ci" style="--e:${m[3]}" data-drag="c:${c.id}" data-a="hand" data-i="${c.id}" tabindex="0" role="button"><div class="row" style="justify-content:space-between"><b>${esc(fullName(s))} ${tag(cls(s.cid))} <span class="xs" style="color:var(--vd)">${b.map(x=>'+ '+esc(x.first)).join(' ')}</span></b><span class="mu xs">${ltr(hm(c.at))}</span></div><div class="row" style="justify-content:space-between;margin-top:6px"><span class="tag" style="background:${m[0]};color:${m[1]}">${m[2]}</span>${lt?`<button class="mini" style="background:var(--re);color:#fff" data-a="again" data-i="${c.id}">إعادة النداء</button>`:''}</div></div>`}).join('')||'<div class="mu sm" style="text-align:center;padding:30px 8px">لا توجد نداءات في الانتظار</div>'}</div>`)}
 };
 /* ——— التلاميذ ——— */
@@ -1393,6 +1394,7 @@ addEventListener('DOMContentLoaded',async()=>{
     if(Cloud.auth.currentUser)sessionStorage.removeItem('rawda_try');
     else if(t<2){sessionStorage.setItem('rawda_try',t+1);$('#app').innerHTML=Wait.html();setTimeout(()=>location.reload(),1200);return}
     else{lost=true;sessionStorage.removeItem('rawda_try');Login.step='re'}}
+  if(/^http/.test(location.protocol))navigator.serviceWorker?.register('sw.js',{updateViaCache:'none'}).catch(()=>{}); // الفتح بلا إنترنت
   navigator.storage?.persist?.().catch(()=>{}); // نطلب من المتصفح ألا يمسح بيانات التطبيق عند امتلاء الذاكرة
   if(DEV.d.school==='DEMO')await demoOpen();else if(DEV.d.school&&!lost)DB.open(DEV.d.school);
   DB.on(draw);mount();
