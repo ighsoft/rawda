@@ -166,7 +166,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 <script>
 'use strict';
 /* ═══════════ 1) أدوات عامة ═══════════ */
-const BUILD='r1-04';
+const BUILD='r1-05';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -223,9 +223,12 @@ const DB={
   /* قراءة وثيقة واحدة مباشرة من الخادم */
   async fetch(c,i){if(!Cloud.on)return this.get(c,i);const d=await FB.getDocFromServer(Cloud.ref(c,i));return d.exists()?Cloud.inn(c,i,d.data()):null},
   /* رقم التلميذ التالي: معاملة على الخادم حتى لا يأخذ جهازان نفس الرقم */
-  async takeNum(y){const k='num_'+y;if(!Cloud.on){const n=(this.get('counters',k)?.last||0)+1;this.set('counters',k,{last:n});return n}
+  async takeNum(y,q=1){const k='num_'+y;if(!Cloud.on){const n=(this.get('counters',k)?.last||0)+1;this.set('counters',k,{last:n+q-1});return n}
     if(!this.online())throw{code:'offline'};
-    return FB.runTransaction(Cloud.db,async t=>{const r=Cloud.ref('counters',k),n=((await t.get(r)).data()?.last||0)+1;t.set(r,{last:n,id:k});return n})},
+    return FB.runTransaction(Cloud.db,async t=>{const r=Cloud.ref('counters',k),n=((await t.get(r)).data()?.last||0)+1;t.set(r,{last:n+q-1,id:k});return n})},
+  /* كتابات كثيرة على دفعات: [مجموعة، وثيقة] أو [مجموعة، رقم الوثيقة، null] للحذف */
+  async bulk(w,step){if(Cloud.on)for(let i=0;i<w.length;i+=100){const b=FB.writeBatch(Cloud.db),part=w.slice(i,i+100);part.forEach(([c,d,x])=>x===null?b.delete(Cloud.ref(c,d)):b.set(Cloud.ref(c,d.id),d));await b.commit();step?.(part.length)}
+    else w.forEach(([c,d,x])=>{x===null?this.del(c,d):this.put(c,d.id,d);step?.(1)})},
   /* حذف كل نداءات التلميذ وغيابه، حتى القديمة */
   async purge(sid){for(const c of ['calls','attendance']){const ids=Cloud.on?(await FB.getDocs(FB.query(Cloud.col(c),FB.where('sid','==',sid)))).docs.map(d=>d.id):this.list(c).filter(x=>x.sid===sid).map(x=>x.id);ids.forEach(i=>this.del(c,i))}}
 };
@@ -634,7 +637,7 @@ PG.call={
 };
 /* ——— التلاميذ ——— */
 PG.students={arch:false,
-  html:()=>`<div class="page"><div class="row wrap"><h1>التلاميذ</h1><span class="mu b sp" id="sc2"></span><button class="btn" data-a="newst">${ic('plus')}إضافة تلميذ</button></div>
+  html:()=>`<div class="page"><div class="row wrap"><h1>التلاميذ</h1><span class="mu b sp" id="sc2"></span><button class="btn s" data-a="imp">استيراد من Excel</button><button class="btn" data-a="newst">${ic('plus')}إضافة تلميذ</button></div>
    <label class="search">${ic('find')}<input id="q" autocomplete="off" aria-label="ابحث عن تلميذ" placeholder="الاسم أو رقم التلميذ أو الولي أو هاتفه..."></label><div class="row wrap" id="fp"></div>
    <div class="str sth xs b mu" style="padding:0 18px"><span>التلميذ</span><span>القسم</span><span>الولي</span><span>الإخوة في الروضة</span><span></span></div><div id="sl" class="col" style="gap:10px;padding-bottom:60px"></div></div>`,
   draw(){const q=latin(UI.q).trim().toLowerCase(),src=this.arch?DB.list('students').filter(s=>s.archived):S.students();
@@ -827,11 +830,96 @@ const Backup={
     if(this.busy)return;this.busy=true;draw();const {w,n}=this.plan(o);let done=0;
     try{
       if(!this.ready())throw{code:'offline'};
-      if(Cloud.on)for(let i=0;i<w.length;i+=100){const b=FB.writeBatch(Cloud.db),part=w.slice(i,i+100);part.forEach(([c,d])=>b.set(Cloud.ref(c,d.id),d));await b.commit();done+=part.length}
-      else w.forEach(([c,d])=>{DB.put(c,d.id,d);done++});
+      await DB.bulk(w,n=>{done+=n});
       op(`استرجاع نسخة يوم ${fdate(parts(o.at).date)}: ${done} وثيقة`);if(Admin.page==='settings')Admin.go('settings',true);
       UI.toast('تم الاسترجاع'+(n.pins?'. ضع رموز الأساتذة من شاشة الأقسام':''));
     }catch(e){UI.red(`توقف الاسترجاع بعد ${done} من ${w.length}. أعد المحاولة بنفس الملف، فلن يتكرر شيء. `+Cloud.err(e))}finally{this.busy=false;draw()}}
+};
+
+/* ═══════════ 7ج) الاستيراد من Excel ═══════════ */
+const pickFile=(accept,fn)=>{const f=document.createElement('input');f.type='file';f.accept=accept;f.onchange=()=>f.files[0]&&fn(f.files[0]);f.click()};
+/* قارئ xlsx صغير: الورقة الأولى فقط، ويعيد أسطرًا [{r:رقم السطر, c:[قيم]}] */
+async function readXlsx(file){
+  const u=new Uint8Array(await file.arrayBuffer()),v=new DataView(u.buffer),td=new TextDecoder();let e=u.length-22;
+  while(e>=0&&v.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw 'هذا الملف ليس Excel بصيغة xlsx. من Excel اختر: حفظ باسم ← xlsx.';
+  const Z={};let p=v.getUint32(e+16,true);
+  for(let n=v.getUint16(e+10,true);n--;){const nl=v.getUint16(p+28,true);Z[td.decode(u.subarray(p+46,p+46+nl))]={m:v.getUint16(p+10,true),s:v.getUint32(p+20,true),o:v.getUint32(p+42,true)};p+=46+nl+v.getUint16(p+30,true)+v.getUint16(p+32,true)}
+  const xml=async n=>{const z=Z[n];if(!z)return null;const a=z.o+30+v.getUint16(z.o+26,true)+v.getUint16(z.o+28,true);let b=u.subarray(a,a+z.s);
+    if(z.m===8)b=new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());return new DOMParser().parseFromString(td.decode(b),'application/xml')};
+  const all=(d,t)=>d?[...d.getElementsByTagNameNS('*',t)]:[],txt=x=>all(x,'t').filter(t=>t.parentNode.localName!=='rPh').map(t=>t.textContent).join('');
+  const wb=await xml('xl/workbook.xml'),rel=await xml('xl/_rels/workbook.xml.rels'),sh=all(wb,'sheet')[0];
+  const rid=sh&&[...sh.attributes].find(a=>a.localName==='id'&&a.name!=='id')?.value,tg=all(rel,'Relationship').find(r=>r.getAttribute('Id')===rid)?.getAttribute('Target')||'worksheets/sheet1.xml';
+  const S=all(await xml('xl/sharedStrings.xml'),'si').map(txt),ws=await xml(tg[0]==='/'?tg.slice(1):'xl/'+tg);if(!ws)throw 'لم أجد أي ورقة في هذا الملف.';
+  let last=0;return all(ws,'row').map(r=>{const c=[];last=+r.getAttribute('r')||last+1;let k=-1;
+    all(r,'c').forEach(x=>{const m=(x.getAttribute('r')||'').match(/^[A-Z]+/);k=m?[...m[0]].reduce((a,q)=>a*26+q.charCodeAt(0)-64,0)-1:k+1;if(k>200)return;const t=x.getAttribute('t'),q=all(x,'v')[0]?.textContent??'';
+      c[k]=t==='s'?S[+q]??'':t==='inlineStr'?txt(x):t==='e'?'':t==='str'||t==='b'?q:q===''?'':+q});return {r:last,c}})}
+const Import={
+  o:null,busy:false,MAX:1000,
+  /* الأعمدة: المفتاح، الاسم في النموذج، أسماء أخرى مقبولة */
+  COLS:[['num','رقم التلميذ',['الرقم']],['first','الاسم الشخصي',['الاسم']],['last','النسب',['الاسم العائلي','اللقب']],['cls','القسم',['الفصل']],['sex','الجنس'],['parent','اسم الولي',['الولي']],['phone','هاتف الولي',['هاتف واتساب','الهاتف']],['phone2','هاتف ثان'],['birth','تاريخ الازدياد',['تاريخ الميلاد']],['fr1','Prénom',['prenom']],['fr2','Nom'],['auth','المسموح لهم'],['health','ملاحظات صحية'],['shift','الدوام'],['lunch','الغداء'],['fee','القسط الشهري',['القسط']],['disc','التخفيض']],
+  n:t=>latin(t).replace(/\([^)]*\)|[*\u064B-\u0652\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/\s+/g,' ').trim().toLowerCase(),
+  last(){const l=DB.get('settings','import');if(!l||DB.real()-l.at>7*864e5)return null;const L=DB.list('students').filter(s=>s.imp===l.imp);return L.length?{...l,L}:null},
+  open(){const l=this.last();this.o=null;
+    Dlg.open(`<h2>استيراد التلاميذ من Excel</h2><div class="mu sm">1. نزّل النموذج واملأه. الورقة الثانية تشرح كل عمود.<br>2. اختر الملف، وستراجع كل شيء قبل الحفظ.</div>
+      <a class="btn s" style="text-decoration:none" href="rawda_template.xlsx" download="rawda_template.xlsx">تنزيل النموذج</a><button class="btn big" data-a="imppick">اختيار ملف Excel</button>
+      ${l?`<div class="note" style="background:#FFF1C2;color:#6B4E00">آخر استيراد: ${nKids(l.L.length)} يوم ${ltr(fdate(parts(l.at).date))}</div><button class="btn p" data-a="impundo">تراجع عن آخر استيراد</button>`:''}<button class="btn n" data-a="dclose">إغلاق</button>`)},
+  date(v){if(v===''||v==null)return '';let y,m,d;if(typeof v==='number'){const t=new Date(Date.UTC(1899,11,30)+Math.floor(v)*864e5);[y,m,d]=[t.getUTCFullYear(),t.getUTCMonth()+1,t.getUTCDate()]}
+    else{const s=latin(v).trim(),a=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/),b=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(a)[d,m,y]=[+a[1],+a[2],+a[3]];else if(b)[y,m,d]=[+b[1],+b[2],+b[3]];else return null}
+    const t=new Date(Date.UTC(y,m-1,d)),r=`${y}-${p2(m)}-${p2(d)}`;return t.getUTCMonth()===m-1&&t.getUTCDate()===d&&y>1950&&r<=today()?r:null},
+  parse(rows){
+    const n=this.n,find=h=>{const k=n(h);return k&&this.COLS.find(c=>[c[1],...(c[2]||[])].some(x=>n(x)===k))?.[0]};
+    let map=null,hi=-1;for(let i=0;i<Math.min(rows.length,10)&&!map;i++){const m={};rows[i].c.forEach((h,k)=>{const f=find(h);if(f&&!(f in m))m[f]=k});if('first' in m&&'last' in m){map=m;hi=i}}
+    if(!map)throw 'لم أجد سطر العناوين. استعمل النموذج ولا تغيّر أسماء الأعمدة.';
+    const miss=['cls','sex','parent','phone'].filter(k=>!(k in map));if(miss.length&&!('num' in map))throw 'أعمدة ناقصة: '+miss.map(k=>this.COLS.find(c=>c[0]===k)[1]).join('، ');
+    const o={add:[],upd:[],same:0,dup:[],bad:[],cls:[]},seen=new Map(),key=(a,b,c)=>[n(a),n(b),c].join('|'),C=new Map(classes().map(c=>[n(c.name),c.id])),B=new Map(DB.list('students').map(s=>[s.num,s])),nums=new Set();
+    DB.list('students').forEach(s=>seen.set(key(s.first,s.last,s.phone),s.num));
+    const data=rows.slice(hi+1).filter(r=>r.c.some(x=>String(x??'').trim()));if(!data.length)throw 'لا يوجد أي تلميذ في الورقة الأولى.';if(data.length>this.MAX)throw `الملف فيه أكثر من ${this.MAX} سطر. قسّمه إلى ملفين.`;
+    for(const {r,c} of data){
+      const g=k=>k in map?(typeof c[map[k]]==='string'?c[map[k]].replace(/\s+/g,' ').trim():c[map[k]]??''):'',t=k=>String(g(k)),e=[],d={},num=latin(t('num')).trim(),old=num?B.get(num):null;
+      if(num&&!old)e.push(`الرقم ${num} غير موجود. اتركه فارغًا لتلميذ جديد`);if(num&&nums.has(num))e.push('الرقم مكرر في الملف');nums.add(num);
+      const need=(k,l)=>{const x=t(k);if(!x&&!old)e.push(l+' ناقص');else if(x.length>60)e.push(l+' طويل جدًا');else if(x)d[k]=x};
+      need('first','الاسم الشخصي');need('last','النسب');need('parent','اسم الولي');
+      for(const k of ['phone','phone2']){let x=latin(t(k));if(/^[67]\d{8}$/.test(x))x='0'+x;const q=x&&normPhone(x);if(x&&!q)e.push((k==='phone'?'هاتف الولي':'الهاتف الثاني')+' غير صحيح');else if(q)d[k]=q;else if(k==='phone'&&!old)e.push('هاتف الولي ناقص')}
+      const sx=n(t('sex'));if(sx){if(['ولد','ذكر','m','garcon','garçon'].includes(sx))d.sex='m';else if(['بنت','انثي','f','fille'].includes(sx))d.sex='f';else e.push('الجنس يجب أن يكون ولد أو بنت')}else if(!old)e.push('الجنس ناقص');
+      const kl=t('cls');if(kl.length>24)e.push('اسم القسم طويل جدًا');else if(!kl&&!old)e.push('القسم ناقص');
+      const bd=this.date(g('birth'));if(bd===null)e.push('تاريخ الازدياد غير صحيح (مثال: 15/03/2022)');else if(bd)d.birth=bd;
+      for(const k of ['fr1','fr2'])if(t(k))d[k]=t(k).slice(0,60);
+      if(t('auth'))d.auth=t('auth').split(/[،,;\/]+/).map(x=>x.trim()).filter(Boolean).slice(0,10).map(x=>{const m=x.match(/^(.*?)\s*\(([^)]*)\)$/);return {name:(m?m[1]:x).slice(0,60),rel:m&&RELS.find(q=>n(q)===n(m[2]))||'أخرى'}});
+      if(t('health')){const L=['حساسية','توحد','ربو','سكري'],W=t('health').split(/[،,;]+/).map(x=>x.trim()).filter(Boolean),rest=W.filter(x=>!L.some(q=>n(q)===n(x)));d.health=L.filter(q=>W.some(x=>n(x)===n(q)));if(rest.length){d.health.push('أخرى');d.healthNote=rest.join('، ').slice(0,300)}else d.healthNote=''}
+      const sf=n(t('shift'));if(sf){const q={'الصباح':'am','الصباح فقط':'am','المساء':'pm','المساء فقط':'pm','الدوامان':'both'}[sf];q?d.shift=q:e.push('الدوام يجب أن يكون الصباح أو المساء أو الدوامان')}
+      const lu=n(t('lunch'));if(lu){if(['نعم','لا'].includes(lu))d.lunch=lu==='نعم';else e.push('الغداء يجب أن يكون نعم أو لا')}
+      const bl={};for(const k of ['fee','disc']){const x=latin(t(k)).replace(',','.');if(x)/^\d+(\.\d{1,2})?$/.test(x)?bl[k]=+x:e.push(k==='fee'?'القسط غير صحيح':'التخفيض غير صحيح')}
+      const name=[t('first')||old?.first,t('last')||old?.last].filter(Boolean).join(' ')||'بدون اسم';
+      if(e.length){o.bad.push({r,name,e});continue}
+      const kk=key(d.first||old?.first,d.last||old?.last,d.phone||old?.phone);
+      if(seen.has(kk)&&(!num||seen.get(kk)!==num)){o.dup.push({r,name});continue}seen.set(kk,num);
+      if(kl){const q=n(kl);if(!C.has(q)){const i=uid();C.set(q,i);o.cls.push({id:i,name:kl})}d.cid=C.get(q)}
+      if(old){const doc={...old,...d},ob=DB.get('billing',old.id)||{},b2={...ob,...bl,id:old.id};doc.fr=[doc.fr1,doc.fr2].filter(Boolean).join(' ');if(!doc.fr)doc.fr=old.fr||'';const a=!same(old,doc),z=Object.keys(bl).some(k=>bl[k]!==ob[k]);if(a||z)o.upd.push({r,name,doc:a?doc:null,bl:z?b2:null});else o.same++}
+      else o.add.push({r,name,doc:{shift:'both',health:[],healthNote:'',auth:[],birth:'',phone2:'',fr1:'',fr2:'',reg:today(),...d,fr:[d.fr1,d.fr2].filter(Boolean).join(' ')},bl})}
+    return o},
+  async read(file){
+    if(!Backup.ready())return UI.red('الاستيراد يحتاج الإنترنت.');if(Cloud.on&&Cloud.lapsed())return UI.red('انتهى الاشتراك: لا يمكن الاستيراد. اتصل بـ IGH-SOFT.');if(file.size>1e7)return UI.red('هذا الملف كبير جدًا.');
+    let o;try{o=this.o=this.parse(await readXlsx(file))}catch(e){return UI.red(typeof e==='string'?e:'تعذّر فتح هذا الملف. احفظه من Excel بصيغة xlsx ثم أعد المحاولة.')}
+    const N=o.add.length+o.upd.length,box=(t,c,bg,L)=>L.length?`<details ${c==='#A3262D'?'open':''} class="note" style="background:${bg};color:${c}"><summary class="b" style="cursor:pointer">${t}: ${ltr(L.length)}</summary><div class="sm" style="max-height:170px;overflow:auto;margin-top:6px">${L.map(x=>`<div>سطر ${ltr(x.r)} · <b>${esc(x.name)}</b>${x.e?': '+esc(x.e.join('، ')):''}</div>`).join('')}</div></details>`:'';
+    Dlg.open(`<h2>مراجعة قبل الحفظ</h2>${box('أسطر فيها خطأ ولن تُحفظ','#A3262D','#FFE3E4',o.bad)}${box('تلاميذ جدد','#0E7048','#DDF7EC',o.add)}${box('تلاميذ سيُحدَّثون','#155FA3','#E1F0FF',o.upd)}${box('مسجلون من قبل، لن يتكرروا','#6B4E00','#FFF1C2',o.dup)}
+      ${o.same?`<div class="mu sm">بدون تغيير: ${ltr(o.same)}</div>`:''}${o.cls.length?`<div class="note" style="background:var(--vl)">أقسام جديدة ستُنشأ: <b>${esc(o.cls.map(c=>c.name).join('، '))}</b></div>`:''}
+      <div class="row">${N?`<button class="btn g big sp" data-a="impgo">حفظ ${nKids(N)}</button>`:'<b class="sp">لا شيء يُحفظ.</b>'}${Dlg.cancel}</div>`,{sticky:true})},
+  async write(){
+    const o=this.o;if(!o||this.busy)return;if(!Backup.ready())return UI.red('الاستيراد يحتاج الإنترنت.');this.busy=true;document.querySelectorAll('.dlg button').forEach(b=>b.disabled=true);let done=0;
+    try{
+      const y=cfg().year.slice(2,4),imp=uid(),w=[],ord=Math.max(0,...classes().map(c=>c.order)),cs=classes();
+      o.cls.forEach((c,i)=>{const col=COL.filter(x=>!cs.some(k=>k.color===x));w.push(['classes',{...c,color:col.length?col[i%col.length]:COL[(cs.length+i)%COL.length],order:ord+1+i}])});
+      if(o.add.length){const f=await DB.takeNum(y,o.add.length);w.push(['settings',{id:'import',imp,at:DB.real(),cls:o.cls.map(c=>c.id)}]);
+        o.add.forEach((x,i)=>{const id=uid()+i;w.push(['students',{...x.doc,id,num:String(f+i).padStart(3,'0')+'_'+y,imp}],['billing',{id,fee:x.bl.fee??null,disc:x.bl.disc??null}])})}
+      o.upd.forEach(x=>{if(x.doc)w.push(['students',x.doc]);if(x.bl)w.push(['billing',x.bl])});
+      await DB.bulk(w,n=>{done+=n});op(`استيراد من Excel: ${o.add.length} جديد، ${o.upd.length} محدَّث`);this.o=null;Dlg.close();UI.toast(`تم الاستيراد: ${o.add.length} جديد، ${o.upd.length} محدَّث`);
+    }catch(e){Dlg.close();UI.red((done?'توقف الاستيراد في وسطه. أعد نفس الملف، فلن يتكرر من حُفظ. ':'لم يُحفظ شيء. ')+Cloud.err(e))}finally{this.busy=false;draw()}},
+  undo(){const l=this.last();if(!l)return;
+    Dlg.confirm(`حذف ${nKids(l.L.length)} من آخر استيراد`,'تُحذف ملفاتهم نهائيًا، مع أي تعديل أجريته عليها بعد الاستيراد. من سُجّل قبله لا يتأثر.','حذف',async()=>{
+      if(!Backup.ready())return UI.red('التراجع يحتاج الإنترنت.');
+      try{const ids=new Set(l.L.map(s=>s.id)),w=[];for(const s of l.L){await DB.purge(s.id);w.push(['billing',s.id,null],['students',s.id,null])}
+        const left=DB.list('students').filter(s=>!ids.has(s.id));(l.cls||[]).forEach(c=>{if(DB.get('classes',c)&&!left.some(s=>s.cid===c)&&!DB.list('staff').some(t=>t.cids.includes(c))&&!DB.list('tablets').some(t=>t.cid===c))w.push(['classes',c,null])});
+        await DB.bulk(w);op(`تراجع عن استيراد: حذف ${l.L.length}`);UI.toast('حُذف '+nKids(l.L.length))}catch(e){UI.red('لم يكتمل الحذف. أعد المحاولة. '+Cloud.err(e))}})}
 };
 
 /* ═══════════ 8) شاشة القسم (التاب والأستاذ) ═══════════ */
@@ -912,7 +1000,8 @@ const A={
   ltab(i){PG.logs.tab=i;draw()},
   sv(i){const [k,v]=i.split(':');save1({[k]:k==='autolock'?+v:v})},st:i=>save1({[i]:!cfg()[i]}),
   sess(i){const s=cfg().sessions;if(+i===s.length)return;if(i==='1')save1({sessions:[s[0]]});else{$('[data-t="1.from"]').value='14:00';$('[data-t="1.to"]').value='17:00';if(s[0].to>'14:00')return UI.red('الدوام الأول ينتهي بعد 14:00. عدّل وقته أولًا، ثم أضف الثاني.');save1({sessions:[s[0],{from:'14:00',to:'17:00'}]})}},
-  bksave:()=>Backup.save(),bkgo:()=>Dlg.o.go(),bkpick(){const f=document.createElement('input');f.type='file';f.accept='.json,application/json';f.onchange=()=>f.files[0]&&Backup.read(f.files[0]);f.click()},
+  imp:()=>Admin.need(()=>Import.open()),imppick:()=>pickFile('.xlsx',f=>Import.read(f)),impgo:()=>Import.write(),impundo:()=>Import.undo(),
+  bksave:()=>Backup.save(),bkgo:()=>Dlg.o.go(),bkpick:()=>pickFile('.json,application/json',f=>Backup.read(f)),
   chpin(){Dlg.pin({len:4,guard:true,title:'الرمز الحالي',hint:'أدخل رمزك الحالي أولًا',done:async c=>{if(!await okPin(DB.get('secure','admin'),c))return 'رمز خاطئ';Dlg.confirm('تغيير رمز المدير','الرمز القديم سيتوقف فورًا.','متابعة',()=>Dlg.pin(newPin(()=>{Dlg.close();UI.toast('تم تغيير الرمز')})));return true}})},
   reset(){Dlg.confirm('إعادة بيانات التجربة','يُمسح كل ما أدخلته على هذا الجهاز.','مسح وإعادة',async()=>{LS.keys().filter(k=>k.startsWith(DB.pre())).forEach(k=>LS.del(k));DB.load();await seed();A.logout()})},
   begin:()=>Tab.begin(),down:i=>Call.down(i),
