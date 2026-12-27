@@ -210,7 +210,7 @@ This typically indicates that your device does not have a healthy Internet conne
 <script>
 'use strict';
 /* لوحة IGH-SOFT: منفصلة عن تطبيق الروضات. الحماية في firestore.rules (وثيقة owners)، لا في إخفاء هذا الرابط */
-const BUILD='a1-01';
+const BUILD='a1-02';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -232,7 +232,7 @@ const LOGO=`<svg width="56" height="56" viewBox="0 0 512 512" aria-hidden="true"
 const FBCONF={apiKey:'AIzaSyC77jsPK0D4v-dYbQ0zB89wgtmJUI4f7Ic',authDomain:'igh-school.firebaseapp.com',projectId:'igh-school',storageBucket:'igh-school.firebasestorage.app',messagingSenderId:'421969054394',appId:'1:421969054394:web:8ef0c8858b66550a401083'};
 const Cloud={
   init(){const emu=window.__EMU;this.app=FB.initializeApp(emu?{...FBCONF,projectId:'demo-igh'}:FBCONF,'igh_admin'); // اسم مستقل: لا يختلط بدخول الروضة على نفس الجهاز
-    this.auth=FB.initializeAuth(this.app,{persistence:[FB.indexedDBLocalPersistence,FB.browserLocalPersistence]});this.db=FB.initializeFirestore(this.app,{ignoreUndefinedProperties:true});
+    this.auth=FB.initializeAuth(this.app,{persistence:[FB.browserLocalPersistence,FB.indexedDBLocalPersistence]});this.db=FB.initializeFirestore(this.app,{ignoreUndefinedProperties:true});
     if(emu){FB.connectAuthEmulator(this.auth,'http://127.0.0.1:9099',{disableWarnings:true});FB.connectFirestoreEmulator(this.db,'127.0.0.1',8080)}this.init=()=>{}},
   err(e){const c=String(e?.code||'');return /invalid-credential|wrong-password|user-not-found|invalid-email/.test(c)?'كلمة المرور غير صحيحة، أو هذا الرمز غير موجود':/too-many/.test(c)?'محاولات كثيرة. انتظر قليلًا ثم أعد':/network|unavailable|offline/.test(c)?'لا يوجد اتصال بالإنترنت':/user-disabled/.test(c)?'هذا الحساب موقوف':/permission/.test(c)?'هذا الحساب غير مربوط بهذه المدرسة، أو المدرسة موقوفة. اتصل بـ IGH-SOFT':'تعذّر الاتصال. أعد المحاولة ('+(c||'?')+')'},
 };

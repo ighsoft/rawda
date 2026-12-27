@@ -183,7 +183,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 <script>
 'use strict';
 /* ═══════════ 1) أدوات عامة ═══════════ */
-const BUILD='r1-11';
+const BUILD='r1-12';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -273,7 +273,8 @@ const Cloud={
   app:null,auth:null,db:null,on:false,role:null,school:null,subs:{},ready:{},fromCache:true,day:'',from:'',off:0,fail:'',
   init(){if(this.app)return;const emu=window.__EMU;
     this.app=FB.initializeApp(emu?{...FBCONF,projectId:'demo-igh'}:FBCONF,DEV.key.replace(/[^\w-]/g,'_'));
-    this.auth=FB.initializeAuth(this.app,{persistence:[FB.indexedDBLocalPersistence,FB.browserLocalPersistence]});
+    // localStorage أولًا: قراءته فورية. أما indexedDB فقد يتأخر على تاب خرج من نوم طويل، فتظن المكتبة أنه لا يوجد حساب
+    this.auth=FB.initializeAuth(this.app,{persistence:[FB.browserLocalPersistence,FB.indexedDBLocalPersistence]});
     let cache;try{cache=window.indexedDB&&FB.persistentLocalCache({tabManager:FB.persistentMultipleTabManager()})}catch(e){}
     this.db=FB.initializeFirestore(this.app,{ignoreUndefinedProperties:true,...(cache?{localCache:cache}:{})});
     if(emu){FB.connectAuthEmulator(this.auth,'http://127.0.0.1:9099',{disableWarnings:true});FB.connectFirestoreEmulator(this.db,'127.0.0.1',8080)}},
@@ -286,7 +287,8 @@ const Cloud={
     const u=(await FB.signInWithEmailAndPassword(this.auth,`${kind}-${code.toLowerCase().replace('-','')}@rawda.app`,pass)).user;
     try{const m=await FB.getDocFromServer(FB.doc(this.db,'schools',code,'members',u.uid));if(m.data()?.role!==kind)throw{code:'permission-denied'}}
     catch(e){await FB.signOut(this.auth);throw e}
-    DEV.save({school:code,kind,role:null})},
+    // نفس الجهاز ونفس المدرسة: يبقى ربط القسم كما كان
+    DEV.save(DEV.d.school===code&&DEV.d.kind===kind?{}:{school:code,kind,role:null})},
   async signOut(){this.stop();try{await FB.signOut(this.auth)}catch(e){}},
   stop(){Object.values(this.subs).forEach(f=>f());this.subs={};this.on=false},
   /* الاستماع اللحظي. تُحمَّل بيانات اليوم فقط، وسجلات الشهر الجاري، حتى لا تُستهلك القراءات */
@@ -556,9 +558,10 @@ const Login={
   html(){return `<div class="login"><div class="l">${logo(132,0,'lglogo')}<div style="font-size:clamp(24px,3.4vw,42px);font-weight:800;line-height:1.15" id="ln"></div><div class="x" style="font-size:18px;color:#EDE8FF">مرحبًا بك. اختر من أنت للدخول.</div>
     ${DB.school==='DEMO'?`<div class="dn" style="margin-top:auto;background:rgba(255,255,255,.14);border-radius:18px;padding:14px 16px;font-size:14px;line-height:1.7"><b>نسخة تجريبية ${BUILD}</b><br>البيانات محفوظة على هذا الجهاز فقط، والأسماء خيالية.<br>المدير: ${ltr('1234')} في أول دخول<br>الأستاذة سناء: ${ltr('0600000014')} والرمز ${ltr('2580')}</div>`:'<div style="margin-top:auto"></div>'}<div class="x ltr" style="color:#D9CCFF;font-size:13px">IGH-SOFT</div></div><div class="r" id="lr"></div></div>`},
   draw(){put('#ln',esc(DB.school?cfg().name:'تطبيق الروضة'));
-    if(!DB.school&&this.step!=='act')this.step='school';
+    if(!DB.school&&this.step!=='act'&&this.step!=='re')this.step='school';
     const back='<button class="btn n" style="align-self:flex-end" data-a="lback">رجوع</button>',st=this.step;
     put('#lr',st==='school'?`<h1>رمز المدرسة</h1><div class="mu">يُطلب مرة واحدة على كل جهاز. للتجربة بأسماء خيالية: ${ltr('DEMO')}</div><input class="inp ltr" id="sc" maxlength="7" style="max-width:320px;font-size:26px;font-weight:800;height:60px;text-transform:uppercase" aria-label="رمز المدرسة" placeholder="RW-0001"><div id="sm" class="b" style="color:var(--re)"></div><button class="btn big" style="align-self:flex-start;padding:0 40px" data-a="school">التالي</button>`
+    :st==='re'?`<h1>${esc(DEV.d.role==='tablet'?DEV.d.name||'تاب القسم':DEV.d.role==='teacher'?DEV.d.name:'جهاز الإدارة')}</h1><div class="mu">المدرسة ${ltr(DEV.d.school)}. ربط هذا الجهاز محفوظ، وانتهى الدخول فقط. أدخل كلمة المرور ليعود كما كان.</div><label class="fld" style="max-width:380px">${DEV.d.kind==='admin'?'كلمة مرور جهاز الإدارة':'كلمة مرور أجهزة الأقسام'}<input class="inp ltr" type="password" id="ap" autocomplete="off"></label><div id="sm" class="b" style="color:var(--re)" role="alert"></div><div class="row wrap"><button class="btn big" id="ab" style="padding:0 40px" data-a="act">دخول</button><button class="btn n big" data-a="retry">إعادة المحاولة</button></div><button class="btn n" style="min-height:44px;align-self:flex-start;margin-top:auto" data-a="unact">تغيير المدرسة</button>`
     :st==='act'?`${back}<h1>تفعيل هذا الجهاز</h1><div class="mu">مرة واحدة فقط. كلمة المرور من IGH-SOFT.</div><b>أين سيُستعمل هذا الجهاز؟</b><div class="row wrap">${Form.chip(this.kind==='admin','akind','admin','جهاز الإدارة')}${Form.chip(this.kind==='board','akind','board','داخل القسم (تاب أو أستاذ)')}</div><label class="fld" style="max-width:380px">كلمة المرور<input class="inp ltr" type="password" id="ap" autocomplete="off"></label><div id="sm" class="b" style="color:var(--re)" role="alert"></div><button class="btn big" id="ab" style="align-self:flex-start;padding:0 40px" data-a="act">تفعيل</button>`
     :st==='role'?`<h1>من أنت؟</h1><div class="g3">${[['admin','المدير','★','#7B5CFF','رمز سري من 4 أرقام'],['teacher','أستاذ(ة)','✎','#E5484D','الهاتف + رمز من 4 أرقام'],['tablet','ربط تاب بقسم','▭','#13915F','رمز من 6 أرقام من المدير']].filter(r=>!Cloud.on||(r[0]==='admin')===(Cloud.role==='admin')).map(r=>`<button class="role" style="--c:${r[3]}" data-a="role" data-i="${r[0]}"><span class="o">${r[2]}</span><span><b style="font-size:23px;display:block">${r[1]}</b><span class="mu sm">${r[4]}</span></span></button>`).join('')}</div><div class="mu sm" style="margin-top:auto">التاب المربوط بقسم لا يمر من هذه الشاشة: يفتح مباشرة على شاشة النداء. <button class="btn n" style="min-height:44px" data-a="unact">تغيير المدرسة</button></div>`
     :st==='phone'?`${back}<h1>دخول الأستاذ(ة)</h1><label class="fld" style="max-width:360px">رقم هاتفك<input class="inp ltr" id="tp" inputmode="tel" autocomplete="tel"></label><div id="sm" class="b" style="color:var(--re)"></div><button class="btn big" style="align-self:flex-start;padding:0 40px" data-a="phone">التالي</button>`
@@ -574,7 +577,10 @@ const Login={
       if(a.temp){this.pin(newPin(()=>this.enter({role:'admin'}),'أول دخول: اختر رمزًا جديدًا'))}else this.enter({role:'admin'});return true}});
     if(r==='teacher')this.go('phone');
     if(r==='tablet')this.pin({len:6,guard:true,title:'ربط هذا التاب بقسم',hint:'الرمز الظاهر عند المدير في شاشة الأقسام',done:async c=>{let p;try{p=await DB.fetch('pairs',c)}catch(e){return Cloud.err(e)}if(!p||p.exp<DB.real())return 'رمز خاطئ أو منتهٍ';
-      DB.del('pairs',c);const id=DEV.d.id;DB.list('tablets').filter(t=>t.id===id).forEach(t=>DB.del('tablets',t.id));DB.set('tablets',id,{cid:p.cid,last:DB.real()});this.enter({role:'tablet',cid:p.cid,name:'تاب '+cls(p.cid).name});op('ربط تاب بـ '+cls(p.cid).name);return true}})},
+      const id=DEV.d.id,doc={id,cid:p.cid,last:DB.real()};
+      // لا نعلن الربط حتى يحفظه الخادم: وإلا ضاع إذا أُغلق التاب مباشرة
+      if(Cloud.on)try{await Promise.race([FB.setDoc(Cloud.ref('tablets',id),doc),new Promise((_,n)=>setTimeout(()=>n({code:'unavailable'}),12000))])}catch(e){return 'لم يُحفظ الربط. '+Cloud.err(e)}else DB.put('tablets',id,doc);
+      DB.del('pairs',c);this.enter({role:'tablet',cid:p.cid,name:'تاب '+cls(p.cid).name});op('ربط تاب بـ '+cls(p.cid).name);return true}})},
   phone(){const p=normPhone($('#tp').value),t=DB.list('logins').find(x=>x.phone===p&&p);
     if(!t){put('#sm',p?'هذا الرقم غير مسجل عند المدير':'رقم هاتف غير صحيح');return}
     this.t=t;this.pin({len:4,guard:true,title:'مرحبًا '+t.name,hint:'رمز الدخول الذي أعطاك المدير',done:async c=>{if(!await okPin(t.pin,c))return 'رمز خاطئ';
@@ -1165,6 +1171,10 @@ const Tab={
     const n=DB.now(),by=who();let abs=0;
     this.roster().forEach(s=>{const o=this.now0(s,D.i),v=this.locked(s,D.i)?o:D.m[s.id]||o;if(v==='absent'||v==='just')abs++;if(v!==o)DB.set('attendance',K(s.id,D.i),{sid:s.id,cid:s.cid,state:v,at:n,reason:'',by})});
     DB.set('attendance',K('c_'+D.cid,D.i),{cid:D.cid,sent:true,at:n,abs,by});op(`إرسال غياب ${cls(D.cid).name}: ${abs}`);this.dr=null;UI.toast('أُرسل الغياب إلى الإدارة')},
+  /* هل ما زال هذا الجهاز مربوطًا؟ نخرج فقط إذا أكد الخادم نفسه أن المدير فك الربط، لا لأن البيانات تأخرت */
+  chk:0,miss:0,async still(){const r=DEV.d.role;if(view!==this||this.preview||!/^(tablet|teacher)$/.test(r)||!DB.online())return;
+    const T=r==='tablet',gone=x=>T?!x:!x?.cids?.includes(DEV.d.cid),c=T?'tablets':'logins',id=T?DEV.d.id:DEV.d.tid;if(!gone(DB.get(c,id))){this.miss=0;return}if(Date.now()-this.chk<3000)return;this.chk=Date.now();
+    let x;try{x=await DB.fetch(c,id)}catch(e){return}if(!gone(x))this.miss=0;else if((++this.miss>=3||!Cloud.on)&&DEV.d.role===r){this.miss=0;A.logout()}},
   begin(){this.started=true;audio();ringBell();this.lock();draw()},
   async lock(){try{this.wake=await navigator.wakeLock?.request('screen')}catch(e){}},
   pend(){return S.active().filter(c=>c.cid===this.id()&&c.status!=='down')},
@@ -1211,7 +1221,7 @@ const Cam={st:null,async open(){
 /* ═══════════ 10) الأحداث ═══════════ */
 const A={
   school(){const c=$('#sc').value.trim().toUpperCase();if(c==='DEMO'){demoOpen().then(()=>Login.go('role'));return}if(!/^RW-\d{4}$/.test(c)){put('#sm','الرمز يكون مثل RW-0001');return}Login.code=c;Login.go('act')},
-  akind(i){const v=$('#ap').value;Login.kind=i;Login.go('act');$('#ap').value=v},act:()=>Login.run(async()=>{await Cloud.activate(Login.code,Login.kind,$('#ap').value);DB.open(Login.code);Login.step='role';mount()}),
+  akind(i){const v=$('#ap').value;Login.kind=i;Login.go('act');$('#ap').value=v},act:()=>Login.run(async()=>{const re=Login.step==='re',c=re?DEV.d.school:Login.code;await Cloud.activate(c,re?DEV.d.kind:Login.kind,$('#ap').value);DB.open(c);Login.step='role';mount()}),
   feeset:()=>FeeSet.open(),vacset:()=>FeeSet.vac(),fsadd:()=>FeeSet.add(),fsdel:i=>FeeSet.del(+i),fssave:()=>FeeSet.save(),
   payst(i){PG.pay.st=i;draw()},payo:i=>Pay.open(i),payl:i=>Pay.tog(i),payh(i){Pay.how=i;draw()},paygo:()=>Pay.go(),payv:i=>Pay.cancel(i),
   rcpt:i=>Rcpt.open(i),remind:()=>Rem.open(),remgo:()=>Rem.go(),remskip:()=>Rem.next(),remone:i=>Rem.one(i),
@@ -1334,12 +1344,17 @@ addEventListener('DOMContentLoaded',async()=>{
   // أجهزة جرّبت النسخة r1-01 المحلية: تبدأ من جديد
   if(DEV.d.school&&DEV.d.school!=='DEMO'&&!DEV.d.kind)DEV.save({school:null,role:null});
   if(DEV.d.role==='owner'){Cloud.init();await Cloud.auth.authStateReady();await FB.signOut(Cloud.auth);DEV.save({role:null,school:null,kind:null})} // لوحة IGH-SOFT انتقلت إلى admin.html
-  if(DEV.d.kind){Cloud.init();await Cloud.auth.authStateReady();if(!Cloud.auth.currentUser)DEV.save({role:null,school:null,kind:null})}
-  if(DEV.d.school==='DEMO')await demoOpen();else if(DEV.d.school)DB.open(DEV.d.school);
+  // الجلسة لم تُقرأ: لا نمحو ربط الجهاز أبدًا. نعيد المحاولة مرتين، ثم نطلب كلمة المرور فقط
+  let lost=false;
+  if(DEV.d.kind){Cloud.init();await Cloud.auth.authStateReady();const t=+(sessionStorage.getItem('rawda_try')||0);
+    if(Cloud.auth.currentUser)sessionStorage.removeItem('rawda_try');
+    else if(t<2){sessionStorage.setItem('rawda_try',t+1);$('#app').innerHTML=Wait.html();setTimeout(()=>location.reload(),1200);return}
+    else{lost=true;sessionStorage.removeItem('rawda_try');Login.step='re'}}
+  navigator.storage?.persist?.().catch(()=>{}); // نطلب من المتصفح ألا يمسح بيانات التطبيق عند امتلاء الذاكرة
+  if(DEV.d.school==='DEMO')await demoOpen();else if(DEV.d.school&&!lost)DB.open(DEV.d.school);
   DB.on(draw);mount();
   setInterval(()=>{DB.poll();Cloud.tick();if(view===Tab)Tab.tick();
-    if(view===Tab&&!Tab.preview&&DEV.d.role==='tablet'&&DB.online()&&!DB.get('tablets',DEV.d.id)){A.logout();return}
-    if(view===Tab&&!Tab.preview&&DEV.d.role==='teacher'&&DB.online()&&!DB.get('logins',DEV.d.tid)?.cids.includes(DEV.d.cid)){A.logout();return}
+    Tab.still();
     if(view===Admin)Admin.idle();if(Pin.o?.guard&&Pin.tries().until)Pin.draw();draw()},1000);
 });
 </script>
