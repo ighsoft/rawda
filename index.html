@@ -184,7 +184,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 <script>
 'use strict';
 /* ═══════════ 1) أدوات عامة ═══════════ */
-const BUILD='r1-19';
+const BUILD='r1-20';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -255,6 +255,17 @@ const DB={
     return FB.runTransaction(Cloud.db,async t=>{const rp=Cloud.ref('payments',p.id),rb=Cloud.ref('billing',p.sid),rc=Cloud.ref('counters',k),was=await t.get(rp);if(was.exists())return was.data();
       const b=(await t.get(rb)).data(),no=((await t.get(rc)).data()?.last||0)+1;chk(b);const d={...p,no};t.set(rc,{last:no,id:k});t.set(rb,{id:p.sid,paid:add(b)},{merge:true});t.set(rp,d);return d})},
   /* الإلغاء لا يمسح: يبقى الوصل ظاهرًا في السجل، ويعود المبلغ مستحقًا */
+  /* الأجور: وصل برقم واحد لا يتكرر. أجرة الشهر وثيقة ثابتة الاسم، فلا تُؤدّى مرتين من جهازين */
+  async salPut(p){const k='sal_'+p.y,twice=d=>{if(d.key===p.key)return d;throw{msg:'أُدّيت أجرة هذا الشهر من جهاز آخر.'}},gone=()=>{throw{msg:'تغيّر غياب أو تسبيق من جهاز آخر. أعد فتح النافذة وراجع المبلغ.'}},bad=d=>!d||d.void;
+    if(!Cloud.on){const w=this.get('salaries',p.id);if(w)return twice(w);if((p.refs||[]).some(i=>bad(this.get('salaries',i))))gone();const no=(this.get('counters',k)?.last||0)+1,d={...p,no};this.set('counters',k,{last:no});this.put('salaries',p.id,d);return d}
+    if(!this.online())throw{code:'offline'};
+    return FB.runTransaction(Cloud.db,async t=>{const r=Cloud.ref('salaries',p.id),rc=Cloud.ref('counters',k),w=await t.get(r);if(w.exists())return twice(w.data());
+      const c=await t.get(rc),X=await Promise.all((p.refs||[]).map(i=>t.get(Cloud.ref('salaries',i))));if(X.some(x=>bad(x.data())))gone();
+      const no=(c.data()?.last||0)+1,d={...p,no};t.set(rc,{last:no,id:k});t.set(r,d);return d})},
+  /* إلغاء أجرة: تبقى نسخة «ملغاة» في السجل، ويعود الشهر غير مؤدّى */
+  async salVoid(p){const x={void:true,vat:this.real()},n='x_'+uid();if(!Cloud.on){const d=this.get('salaries',p.id);if(!d)return;this.put('salaries',n,{...d,id:n,...x});this.del('salaries',p.id);return}
+    if(!this.online())throw{code:'offline'};
+    return FB.runTransaction(Cloud.db,async t=>{const r=Cloud.ref('salaries',p.id),d=(await t.get(r)).data();if(!d)return;t.set(Cloud.ref('salaries',n),{...d,id:n,...x});t.delete(r)})},
   async unpay(p){const x={void:true,vat:this.real()},sub=(b,I)=>{const m={};I.forEach(i=>m[i.k]={a:Math.max(0,r2((b?.paid?.[i.k]?.a||0)-i.a)),full:false});return m};
     if(!Cloud.on){const b=this.get('billing',p.sid);if(this.get('payments',p.id).void)return;if(b)this.set('billing',p.sid,{paid:{...(b.paid||{}),...sub(b,p.items)}});this.set('payments',p.id,x);return}
     if(!this.online())throw{code:'offline'};
@@ -342,6 +353,7 @@ const Cloud={
     const A=this.role==='admin';
     this.listen('school',FB.doc(this.db,'schools',DB.school),s=>{const d=s.data();this.school=d?{...d,expires:d.expires?.toMillis?.()||0}:null});
     ['settings','classes','students','logins',...(A?['secure','billing','staff','counters','tablets','pairs']:[])].forEach(c=>this.listen(c,this.col(c)));
+    if(A)this.listen('salaries',FB.query(this.col('salaries'),FB.where('m','>=',Sal.win())));
     if(!A)this.listen('tablets',this.ref('tablets',DEV.d.id));
     this.daily();this.sync()},
   daily(){const d=today(),m=d.slice(0,7);this.day=d;
@@ -387,7 +399,7 @@ const toMin=t=>{const [h,m]=t.split(':');return +h*60+ +m};
 const cfg=()=>({...DEF,...(Cloud.on&&Cloud.school?{name:Cloud.school.name,phone:Cloud.school.phone||''}:{}),...(DB.get('settings','main')||{})});
 const DEF={name:'الروضة',phone:'',address:'',year:'2026/2027',autolock:2,
   attDue:60,sessions:[{from:'08:00',to:'11:30'},{from:'14:00',to:'17:00'}],lunch:true,oneShift:true,
-  grace:15,ring:30,red:60,slow:3,sib:'ask',
+  grace:15,ring:30,red:60,slow:3,payCut:true,dayDiv:26,sib:'ask',
   /* f: شهري m أو سنوي y */
   payFrom:'',payEnd:6,lateDays:10,svcs:[{id:'reg',name:'التسجيل',f:'y',p:0},{id:'sup',name:'المستهلكات',f:'y',p:0},{id:'bus',name:'النقل',f:'m',p:0}],
   /* أعمار التلقيح بالأشهر. يراجعها المدير مع الدفتر الصحي */
@@ -435,6 +447,8 @@ const S={
     if(ss[1]&&t>=toMin(ss[0].to)&&t<toMin(ss[1].from))return{label:'استراحة الغداء · يعود ',t:ss[1].from,c:'#FFC83D',bg:'#9A6A00'};
     return{label:'خارج الدوام',t:'',c:'#C9CBDA',bg:'#6B6F85'}}
 };
+/* أقسام الأستاذ(ة)، مع القسم الذي يعوّض فيه اليوم */
+const cidsOf=t=>[...new Set([...(t?.cids||[]),...(t?.subs?.[today()]||[])])];
 const cls=id=>DB.get('classes',id)||{id:'',name:'بدون قسم',color:'#6B6F85'};
 const classes=()=>DB.list('classes').sort((a,b)=>a.order-b.order);
 const fullName=s=>s.first+' '+s.last;
@@ -671,7 +685,7 @@ const Login={
     :st==='act'?`${back}<h1>تفعيل هذا الجهاز</h1><div class="mu">مرة واحدة فقط. كلمة المرور من IGH-SOFT.</div><b>أين سيُستعمل هذا الجهاز؟</b><div class="row wrap">${Form.chip(this.kind==='admin','akind','admin','جهاز الإدارة')}${Form.chip(this.kind==='board','akind','board','داخل القسم (تاب أو أستاذ)')}</div><label class="fld" style="max-width:380px">كلمة المرور<input class="inp ltr" type="password" id="ap" autocomplete="off"></label><div id="sm" class="b" style="color:var(--re)" role="alert"></div><button class="btn big" id="ab" style="align-self:flex-start;padding:0 40px" data-a="act">تفعيل</button>`
     :st==='role'?`<h1>من أنت؟</h1><div class="g3">${[['admin','المدير','★','#7B5CFF','رمز سري من 4 أرقام'],['teacher','أستاذ(ة)','✎','#E5484D','الهاتف + رمز من 4 أرقام'],['tablet','ربط تاب بقسم','▭','#13915F','رمز من 6 أرقام من المدير']].filter(r=>!Cloud.on||(r[0]==='admin')===(Cloud.role==='admin')).map(r=>`<button class="role" style="--c:${r[3]}" data-a="role" data-i="${r[0]}"><span class="o">${r[2]}</span><span><b style="font-size:23px;display:block">${r[1]}</b><span class="mu sm">${r[4]}</span></span></button>`).join('')}</div><div class="mu sm" style="margin-top:auto">التاب المربوط بقسم لا يمر من هذه الشاشة: يفتح مباشرة على شاشة النداء. <button class="btn n" style="min-height:44px" data-a="unact">تغيير المدرسة</button></div>`
     :st==='phone'?`${back}<h1>دخول الأستاذ(ة)</h1>${this.over?`<div class="mu">يبقى هذا التاب مربوطًا بـ ${esc(cls(DEV.d.cid).name)}، وتصل النداءات كالعادة.</div>`:''}<label class="fld" style="max-width:360px">رقم هاتفك<input class="inp ltr" id="tp" inputmode="tel" autocomplete="tel"></label><div id="sm" class="b" style="color:var(--re)"></div><button class="btn big" style="align-self:flex-start;padding:0 40px" data-a="phone">التالي</button>${this.over?'<button class="btn n" style="min-height:44px;align-self:flex-start;margin-top:auto" data-a="role" data-i="tablet">ربط هذا التاب بقسم آخر</button>':''}`
-    :st==='class'?`${back}<h1>اختر القسم</h1><div class="g3">${this.t.cids.map(i=>`<button class="btn big" style="background:${esc(cls(i).color)};min-height:90px;box-shadow:0 5px 0 rgba(43,45,66,.25)" data-a="tclass" data-i="${i}">${esc(cls(i).name)}</button>`).join('')}</div>`
+    :st==='class'?`${back}<h1>اختر القسم</h1><div class="g3">${cidsOf(this.t).map(i=>`<button class="btn big" style="background:${esc(cls(i).color)};min-height:90px;box-shadow:0 5px 0 rgba(43,45,66,.25)" data-a="tclass" data-i="${i}">${esc(cls(i).name)}</button>`).join('')}</div>`
     :`${back}<div id="pin"></div>`);
     if(st==='pin'&&!$('#pin').innerHTML)Pin.draw()},
   go(st){this.step=st;if(!$('#lr'))return;$('#lr')._h=null;this.draw();$('#lr input')?.focus()},
@@ -690,9 +704,9 @@ const Login={
   phone(){const p=normPhone($('#tp').value),t=DB.list('logins').find(x=>x.phone===p&&p);
     if(!t){put('#sm',p?'هذا الرقم غير مسجل عند المدير':'رقم هاتف غير صحيح');return}
     this.t=t;this.pin({len:4,guard:true,title:'مرحبًا '+t.name,hint:'رمز الدخول الذي أعطاك المدير',done:async c=>{if(!await okPin(t.pin,c))return 'رمز خاطئ';
-      if(!t.cids.length)return 'لست مرتبطًا بأي قسم. اتصل بالمدير';
-      if(this.over){const h={cid:DEV.d.cid,name:DEV.d.name};if(!t.cids.includes(h.cid))return 'لست مرتبطًا بـ '+cls(h.cid).name+'. اتصل بالمدير';this.used=Date.now();this.enter({role:'teacher',tid:t.id,name:t.name,cid:h.cid,home:h});return true}
-      if(t.cids.length===1)this.enter({role:'teacher',tid:t.id,name:t.name,cid:t.cids[0]});else this.go('class');return true}})},
+      const cs=cidsOf(t);if(!cs.length)return 'لست مرتبطًا بأي قسم. اتصل بالمدير';
+      if(this.over){const h={cid:DEV.d.cid,name:DEV.d.name};if(!cs.includes(h.cid))return 'لست مرتبطًا بـ '+cls(h.cid).name+'. اتصل بالمدير';this.used=Date.now();this.enter({role:'teacher',tid:t.id,name:t.name,cid:h.cid,home:h});return true}
+      if(cs.length===1)this.enter({role:'teacher',tid:t.id,name:t.name,cid:cs[0]});else this.go('class');return true}})},
   enter(d){Pin.close();this.over=false;DEV.save({cid:null,name:null,tid:null,home:null,...d});this.step='role';mount()}
 };
 /* اختيار رمز جديد مرتين */
@@ -702,7 +716,7 @@ const newPin=(fn,title='الرمز الجديد')=>({len:4,title,hint:'اختر 
     DB.put('secure','admin',{id:'admin',...await mkPin(a)});op('تغيير رمز المدير');fn();return true}});return true}});
 
 /* ═══════════ 7) المدير ═══════════ */
-const NAV=[['call','النداء','call',0],['students','التلاميذ','kids',0],['pay','الأقساط','pay',1],['staff','الموظفون','staff',1,2],['fin','الملخص المالي','fin',1,2],['logs','السجلات','logs',1],['classes','الأقسام والأساتذة','cls',1],['settings','الإعدادات','set',1]];
+const NAV=[['call','النداء','call',0],['students','التلاميذ','kids',0],['pay','الأقساط','pay',1],['staff','الموظفون','staff',1],['fin','الملخص المالي','fin',1,2],['logs','السجلات','logs',1],['classes','الأقسام والأساتذة','cls',1],['settings','الإعدادات','set',1]];
 const Admin={
   page:'call',unlocked:false,touch:Date.now(),
   seen:{},
@@ -754,6 +768,7 @@ const Alerts={
     if(Cloud.on&&Cloud.nor)o.push({id:`${d}_rules`,t:'القواعد الجديدة لم تُنشر بعد في Firebase',n:'بلاغات الأقسام و«سيتأخر قليلًا» و«خارج القسم الآن» متوقفة حتى تُنشر. النداء يعمل كالعادة'});
     const nb=Vac.miss().length;if(nb)o.push({id:`${m}_book`,t:`${nKids(nb)} بدون دفتر التلقيح`,n:'الدفتر إجباري لكل تلميذ. اطلبه من الأولياء',go:'vac'});
     Vac.due().filter(x=>x.at>=addDays(d,-30)).forEach(({s,v,at})=>o.push({id:`${m}_vac_${s.id}_${v.id}`,t:`${at>d?'اقترب موعد تلقيح':'حان موعد تلقيح'} ${fullName(s)}`,n:`${v.name} · ${fdate(at)} · الولي: ${s.parent}`,s,msg:Vac.msg(s,v,at)}));
+    const wl=+d.slice(8)>5?DB.list('staff').filter(x=>Sal.due(x).some(y=>y<m)):[];if(wl.length)o.push({id:`${m}_wages`,t:'أجور لم تُؤدَّ بعد من الأشهر الماضية',n:wl.map(x=>x.name).slice(0,4).join('، '),go:'staff'});
     if(Backup.due())o.push({id:`${d}_backup`,t:Backup.last()?'مر أسبوع بدون نسخة احتياطية':'لم تُنزَّل أي نسخة احتياطية بعد',n:'من الإعدادات ← النسخة الاحتياطية'});
     return o.filter(a=>!DB.get('alertsDone',a.id))},
   open(){Dlg.open('<div class="row"><h2 class="sp">التنبيهات</h2><button class="btn n" data-a="dclose">إغلاق</button></div><div id="al" class="col"></div>',{draw:()=>put('#al',this.list().map(a=>`<div class="col" style="gap:8px;border-radius:16px;padding:10px 12px;background:#FFFBEB;border-right:6px solid #D98A00"><b>${esc(a.t)}</b><span class="mu sm">${esc(a.n)}</span><div class="row wrap">${a.s?contact(a.s,a.msg):''}${a.go?`<button class="btn" data-a="algo" data-i="${a.go}">${a.go==='call'?'فتح النداء':a.go==='hs'?'مراجعة':'فتح اللائحة'}</button>`:''}<button class="btn n" data-a="adone" data-i="${esc(a.id)}">تم</button></div></div>`).join('')||'<div class="b" style="text-align:center;padding:20px;color:var(--grd)">لا توجد تنبيهات. كل شيء على ما يرام ✓</div>')});Dlg.o.draw()}
@@ -932,9 +947,9 @@ const COL=['#E5484D','#1F7FD6','#13915F','#9A4FD0','#C2571A','#C2338B','#0F8592'
 PG.classes={
   html:()=>`<div class="page"><div class="row wrap"><h1>الأقسام والأساتذة</h1><span class="tag" style="background:var(--vl);color:var(--vd);font-size:15px">السنة الدراسية ${ltr(cfg().year)}</span></div><div class="cgrid" id="cg"></div>
    <section class="card col" style="margin-bottom:50px"><div class="row"><h2 class="sp">الأساتذة</h2><button class="btn" data-a="edte" data-i="">+ أستاذ(ة)</button></div><div id="tl"></div><p class="xs mu">يدخل الأستاذ(ة) بهاتفه ورمز من 4 أرقام يضعه المدير. التاب لا يحتاج دخولًا.</p></section></div>`,
-  draw(){const T=DB.list('staff'),now=DB.real();
+  draw(){const T=DB.list('staff').filter(t=>!t.archived&&Staff.log(t)),now=DB.real();
     put('#cg',classes().map(c=>{const te=T.filter(t=>t.cids.includes(c.id)),tb=DB.list('tablets').filter(x=>x.cid===c.id),lv=tb.filter(x=>now-x.last<300000),on=lv.length>0,mute=on&&lv.every(x=>x.on===false);
-      return `<div class="cc" style="--c:${esc(c.color)}"><div class="h"><span style="font-size:22px">${esc(c.name)}</span><span>${nKids(S.students().filter(s=>s.cid===c.id).length)}</span></div><div class="col" style="padding:14px 16px;gap:10px"><div class="row">${te.length?te.map(t=>av(t,38)).join(''):''}<b>${esc(te.map(t=>t.name).join('، '))||'<span class="mu">بدون أستاذ(ة)</span>'}</b></div>
+      return `<div class="cc" style="--c:${esc(c.color)}"><div class="h"><span style="font-size:22px">${esc(c.name)}</span><span>${nKids(S.students().filter(s=>s.cid===c.id).length)}</span></div><div class="col" style="padding:14px 16px;gap:10px"><div class="row">${te.length?te.map(t=>av(t,38)).join(''):''}<b>${te.map(t=>esc(t.name)+(a=>a?` <span class="xs" style="color:#A3262D">غائب(ة) اليوم · ${a.sub?'يعوضه(ا) '+esc(DB.get('staff',a.sub)?.name||'؟'):'بدون تعويض'}</span>`:'')(Sal.away(t.id))).join('، ')||'<span class="mu">بدون أستاذ(ة)</span>'}</b></div>
        <div class="note" style="background:${mute?'#FFF1C2':on?'#DDF7EC':'#FFE3E4'};color:${mute?'#6B4E00':on?'#0E7048':'#A3262D'}">${tb.length?(mute?'التاب مفتوح بدون صوت: اضغطوا «ابدأ»':on?'التاب متصل':'التاب غير متصل')+' · آخر نشاط '+ltr(hm(Math.max(...tb.map(x=>x.last)))):'لا يوجد تاب مربوط'}</div>
        <div class="sm b">${(x=>x?`<span style="color:var(--grd)">الغياب: أُرسل ${ltr(hm(x.at))} · ${x.abs?ltr(x.abs)+' غائب':'لا أحد غائب'}</span>`:'<span class="mu">الغياب: لم يُرسل في هذا الدوام</span>')(S.sent(c.id))}</div>
        <div class="row wrap"><button class="btn s sp" data-a="edcl" data-i="${c.id}">تعديل</button><button class="btn y sp" data-a="pair" data-i="${c.id}">ربط تاب</button>${tb.length?`<button class="btn p" data-a="unpair" data-i="${c.id}">فك الربط</button>`:''}</div></div></div>`}).join('')+`<button style="border:4px dashed var(--vb);background:#FAF8FF;border-radius:24px;min-height:180px;color:var(--vd);font-size:18px;font-weight:800" data-a="edcl" data-i="">+ قسم جديد</button>`);
@@ -945,14 +960,7 @@ PG.classes={
       pick:x=>{col=x;Dlg.o.draw()},
       save:()=>{const n=$('#cn').value.trim();if(!n)return $('#cn').classList.add('bad');if(classes().some(k=>k.name===n&&k.id!==id))return UI.red('يوجد قسم بهذا الاسم');
         DB.set('classes',id||uid(),{name:n,color:col,order:c.order??(Math.max(0,...classes().map(k=>k.order))+1)});op((id?'تعديل قسم: ':'قسم جديد: ')+n);Dlg.close()}});Dlg.o.draw()},
-  teacher(id){const t=id?DB.get('staff',id):{name:'',phone:'',sex:'f',cids:[]};const cids=new Set(t.cids);let sex=t.sex;
-    Dlg.open(`<h2>${id?'تعديل':'إضافة'} أستاذ(ة)</h2><label class="fld">الاسم<input class="inp" id="tn" value="${esc(t.name)}" autofocus></label><label class="fld">الهاتف<input class="inp" dir="ltr" inputmode="tel" id="tph" value="${esc(t.phone)}"></label><div class="fld">الجنس والأقسام<div id="tx" class="row wrap"></div></div><label class="fld">رمز الدخول (4 أرقام)<input class="inp" dir="ltr" inputmode="numeric" maxlength="4" id="tpin" autocomplete="off" placeholder="${id?'اتركه فارغًا للإبقاء على الحالي':''}"></label><span class="mu xs">${id?'الرمز محفوظ ولا يمكن عرضه. إذا نسيه الأستاذ(ة) فاكتب رمزًا جديدًا.':'بعد الحفظ يظهر الرمز مرة واحدة فقط، ثم لا يمكن عرضه.'}</span><div class="row"><button class="btn g sp" data-a="okcl">حفظ</button>${id?`<button class="btn p" data-a="rmte" data-i="${id}">حذف</button>`:''}${Dlg.cancel}</div>`,{
-      draw:()=>put('#tx',Form.chip(sex==='f','pickc','f','أستاذة')+Form.chip(sex==='m','pickc','m','أستاذ')+'<span style="width:2px;height:28px;background:var(--ln)"></span>'+classes().map(c=>Form.chip(cids.has(c.id),'pickc',c.id,c.name,c.color)).join('')),
-      pick:x=>{if(x==='f'||x==='m')sex=x;else cids.has(x)?cids.delete(x):cids.add(x);Dlg.o.draw()},
-      save:async()=>{const name=$('#tn').value.trim(),phone=normPhone($('#tph').value),pin=latin($('#tpin').value);
-        if(!name)return UI.red('اكتب الاسم');if(!phone)return UI.red('رقم الهاتف غير صحيح');if(DB.list('staff').some(x=>x.phone===phone&&x.id!==id))return UI.red('هذا الرقم مسجل لأستاذ(ة) آخر');
-        if((!DB.get('logins',id)||pin)&&!/^\d{4}$/.test(pin))return UI.red('رمز الدخول يجب أن يكون 4 أرقام');
-        const i=id||uid(),rec=pin?await mkPin(pin):DB.get('logins',i).pin,arr=[...cids];DB.set('staff',i,{name,phone,sex,cids:arr,job:'teacher'});DB.set('logins',i,{name,phone,cids:arr,pin:rec});op((id?'تعديل أستاذ(ة): ':'إضافة أستاذ(ة): ')+name);Dlg.close();if(pin)Dlg.open(`<h2>رمز دخول ${esc(name)}</h2><div class="mu">أعطه للأستاذ(ة) الآن. لن يظهر مرة أخرى.</div><div class="ltr" id="tnew" style="align-self:center;font-size:54px;font-weight:800;letter-spacing:8px;color:var(--vd)">${esc(pin)}</div><div class="mu" style="text-align:center">الدخول برقم الهاتف ${ltr(showPhone(phone))}</div><button class="btn big" data-a="dclose">سلّمته له</button>`,{sticky:true})}});Dlg.o.draw()},
+  teacher:id=>Staff.edit(id),
   pair(cid){DB.list('pairs').filter(p=>p.cid===cid||p.exp<DB.real()).forEach(p=>DB.del('pairs',p.id));let code;do code=rnd(6);while(DB.get('pairs',code));DB.set('pairs',code,{cid,exp:DB.real()+600000});
     Dlg.open(`<h2>ربط تاب بـ ${esc(cls(cid).name)}</h2><div class="mu">على التاب: افتح التطبيق ← «ربط تاب بقسم» ← أدخل الرمز</div><div class="ltr" style="align-self:center;font-size:54px;font-weight:800;letter-spacing:6px;color:var(--vd)">${code.slice(0,3)} ${code.slice(3)}</div><div class="mu sm" style="text-align:center">صالح 10 دقائق ولمرة واحدة</div>${Cloud.on?'':`<div class="note" style="background:#FFF1C2;color:#6B4E00">في هذه النسخة التجريبية يعمل الربط بين نوافذ نفس المتصفح فقط. لربط أجهزة مختلفة استعمل رمز مدرسة حقيقي.</div>`}<button class="btn n" data-a="dclose">إغلاق</button>`,{draw:()=>{if(!DB.get('pairs',code)){if(Cloud.on)op('ربط تاب بـ '+cls(cid).name);Dlg.close();UI.toast('تم ربط التاب بـ '+cls(cid).name)}}})}
 };
@@ -1051,6 +1059,127 @@ const Rcpt={
     const t=`${cfg().name}\nوصل أداء رقم ${recNo(p)} بتاريخ ${fdate(p.date)}\nالتلميذ: ${p.name}\n${p.items.map(i=>`- ${i.t}: ${i.a} DH`).join('\n')}\nالمجموع: ${p.sum} DH (${HOW[p.how]||''})\nشكرًا لكم.`;
     Dlg.open(`${fresh?'<h2 style="color:var(--grd)">سُجّل الأداء ✓</h2>':''}<div style="overflow:auto;padding:4px">${this.html(p,'نسخة الولي')}</div><div class="row wrap"><button class="btn big sp" data-a="doprint">طباعة</button>${p.void||!p.phone?'':`<a class="btn big" style="background:#25B565;color:#10301C;box-shadow:none;text-decoration:none" target="_blank" rel="noopener" href="${esc(waTo(p.phone,t))}">إرسال واتساب</a>`}<button class="btn n big" data-a="dclose">إغلاق</button></div>`,{sticky:true})}
 };
+/* ═══════════ 7أ) الموظفون والأجور ═══════════
+   staff/{موظف}: wage الأجرة الحالية، wf أول شهر يُحسب، hist = الأجور القديمة حتى شهر معين.
+   salaries: لا يقرؤها إلا المدير. k: abs غياب، adv تسبيق، pay أجرة شهر (الوثيقة pay_{موظف}_{شهر}).
+   refs في الأجرة = الغيابات والتسبيقات التي خُصمت فيها. ما لم يُخصم بعد يذهب وحده إلى أول أجرة قادمة. */
+const Staff={
+  JOB:{teacher:['أستاذ','أستاذة'],assist:['مساعد','مساعدة'],guard:['حارس','حارسة'],clean:['منظف','منظفة'],driver:['سائق','سائقة'],tech:['تقني','تقنية'],clerk:['كاتب','كاتبة'],oth:['وظيفة أخرى','وظيفة أخرى']},
+  job(t){const j=t.job||'teacher';return j==='oth'&&t.jobTxt||(this.JOB[j]||this.JOB.oth)[t.sex==='f'?1:0]},
+  /* من يدخل إلى الأقسام برمز */
+  log:t=>/^(teacher|assist)$/.test(t.job||'teacher'),
+  list(){return DB.list('staff').filter(t=>!t.archived).sort((a,b)=>(a.num||'z').localeCompare(b.num||'z')||a.name.localeCompare(b.name,'ar'))},
+  busy:false,
+  /* أساتذة أُضيفوا قبل هذه النسخة: يأخذون أرقامهم مرة واحدة */
+  async nums(){const L=DB.list('staff').filter(t=>!t.num);if(this.busy||!L.length||!DB.online()||Cloud.on&&(!Cloud.ready.staff||Cloud.lapsed()))return;this.busy=true;
+    try{const n=await DB.takeNum('E',L.length);L.forEach((t,i)=>{if(!DB.get('staff',t.id)?.num)DB.set('staff',t.id,{num:'E'+String(n+i).padStart(3,'0')})})}catch(e){}finally{setTimeout(()=>this.busy=false,5000)}},
+  edit(id){const t=id?DB.get('staff',id):{name:'',phone:'',sex:'f',cids:[],job:'teacher',start:today()},M=today().slice(0,7),cids=new Set(t.cids);let sex=t.sex,job=t.job||'teacher',busy=false;
+    Dlg.open(`<h2>${id?'تعديل '+esc(t.name):'موظف(ة) جديد(ة)'}</h2><div class="fld">الجنس والوظيفة<div id="tj" class="row wrap"></div></div><input class="inp hide" id="tjt" maxlength="30" placeholder="اسم الوظيفة" aria-label="اسم الوظيفة" value="${esc(t.jobTxt||'')}">
+      <div class="g2"><label class="fld">الاسم *<input class="inp" id="tn" maxlength="50" value="${esc(t.name)}" autofocus></label><label class="fld">الهاتف<input class="inp" dir="ltr" inputmode="tel" id="tph" value="${esc(t.phone)}"></label></div>
+      <div id="tlg" class="col"><div class="fld">الأقسام<div id="tx" class="row wrap"></div></div><label class="fld">رمز الدخول (4 أرقام)<input class="inp" dir="ltr" inputmode="numeric" maxlength="4" id="tpin" autocomplete="off" placeholder="${DB.get('logins',id)?'اتركه فارغًا للإبقاء على الحالي':''}"></label><span class="mu xs">${DB.get('logins',id)?'الرمز محفوظ ولا يمكن عرضه. إذا نسيه الأستاذ(ة) فاكتب رمزًا جديدًا.':'بعد الحفظ يظهر الرمز مرة واحدة فقط، ثم لا يمكن عرضه.'}</span></div>
+      <div class="g3"><label class="fld">الأجرة الشهرية (DH)<input class="inp ltr" id="tw" inputmode="decimal" value="${esc(t.wage??'')}"></label><label class="fld">تاريخ البداية<input class="inp" type="date" id="ts" value="${esc(t.start||'')}"></label><label class="fld">تُحسب الأجرة من شهر<input class="inp" type="month" id="tf" value="${esc(t.wf||M)}"></label></div><span class="mu xs">الأشهر قبل هذا الشهر لا تُطلب. اترك الأجرة فارغة إذا لم ترد حسابها هنا.</span><div id="twn"></div>
+      <div class="row"><button class="btn g sp" data-a="okcl">حفظ</button>${id?`<button class="btn p" data-a="rmte" data-i="${id}">غادر الروضة</button>`:''}${Dlg.cancel}</div>`,{sticky:true,
+      draw:()=>{put('#tj',Form.chip(sex==='f','pickc','f','أنثى')+Form.chip(sex==='m','pickc','m','ذكر')+'<span style="width:2px;height:28px;background:var(--ln)"></span>'+Object.keys(this.JOB).map(k=>Form.chip(job===k,'pickc','j:'+k,this.JOB[k][sex==='f'?1:0])).join(''));$('#tjt').classList.toggle('hide',job!=='oth');$('#tlg').classList.toggle('hide',!this.log({job}));
+        put('#tx',classes().map(c=>Form.chip(cids.has(c.id),'pickc',c.id,c.name,c.color)).join('')||'<span class="mu sm">لا توجد أقسام بعد</span>');
+        const w=this.num($('#tw').value);put('#twn',id&&t.wage!=null&&w!=null&&w!==t.wage?`<div class="note" style="background:#FFF1C2;color:#6B4E00">الأجرة الجديدة تبدأ من ${mName(Sal.next(t))}. ما قبله يبقى بـ ${dh(t.wage)}.</div>`:'')},
+      pick:x=>{if(x==='f'||x==='m')sex=x;else if(x.startsWith('j:'))job=x.slice(2);else cids.has(x)?cids.delete(x):cids.add(x);Dlg.o.draw()},
+      save:async()=>{if(busy)return;const name=$('#tn').value.trim(),raw=$('#tph').value.trim(),phone=raw?normPhone(raw):'',pin=latin($('#tpin').value).trim(),lg=this.log({job}),had=DB.get('logins',id),wage=this.num($('#tw').value),start=$('#ts').value,wf=$('#tf').value||M;
+        if(!name)return UI.red('اكتب الاسم');if(!phone&&(lg||raw))return UI.red('رقم الهاتف غير صحيح');const tw=phone&&DB.list('staff').find(x=>x.phone===phone&&x.id!==id);if(tw)return UI.red(`هذا الرقم مسجل لـ ${tw.name}${tw.archived?' (غادر الروضة)':''}`);
+        if(job==='oth'&&!$('#tjt').value.trim())return UI.red('اكتب اسم الوظيفة');if(wage===undefined)return UI.red('الأجرة غير صحيحة');
+        if(lg&&(job==='teacher'&&!had||pin)&&!/^\d{4}$/.test(pin))return UI.red('رمز الدخول يجب أن يكون 4 أرقام');
+        busy=true;try{const i=id||uid(),arr=lg?[...cids]:[],d={name,phone,sex,cids:arr,job,jobTxt:job==='oth'?$('#tjt').value.trim():'',wage,start,wf};
+          if(id&&t.wage!=null&&wage!=null&&wage!==t.wage){const to=mAdd(Sal.next(t),-1),h=t.hist||[];if(to>=(t.wf||M)&&!h.some(x=>x.to>=to))d.hist=[...h,{to,wage:t.wage}]}
+          const rec=lg&&(pin?await mkPin(pin):had?.pin);if(!id&&DB.online())try{d.num='E'+String(await DB.takeNum('E')).padStart(3,'0')}catch(e){}
+          DB.set('staff',i,d);if(rec)DB.set('logins',i,{name,phone,cids:arr,pin:rec});else if(had)DB.del('logins',i);
+          op((id?'تعديل ':'إضافة ')+this.job(d)+': '+name+(t.wage!=null&&wage!==t.wage||!id&&wage!=null?` · الأجرة ${wage??'—'} DH`:''));Dlg.close();
+          if(rec&&pin)Dlg.open(`<h2>رمز دخول ${esc(name)}</h2><div class="mu">أعطه للأستاذ(ة) الآن. لن يظهر مرة أخرى.</div><div class="ltr" id="tnew" style="align-self:center;font-size:54px;font-weight:800;letter-spacing:8px;color:var(--vd)">${esc(pin)}</div><div class="mu" style="text-align:center">الدخول برقم الهاتف ${ltr(showPhone(phone))}</div><button class="btn big" data-a="dclose">سلّمته له</button>`,{sticky:true})}finally{busy=false}}});
+    $('#dlg .dlg').style.width='680px';Dlg.o.draw()},
+  /* '' = بدون أجرة (null)، خطأ = undefined */
+  num(v){v=latin(v).trim().replace(',','.');return v===''?null:/^\d{1,6}(\.\d{1,2})?$/.test(v)?+v:undefined},
+  out(id){const t=DB.get('staff',id),paid=Sal.of(id).some(x=>x.k!=='abs'),due=Sal.due(t);Dlg.open(`<h2>${esc(t.name)} غادر(ت) الروضة؟</h2>${due.length?`<div class="note" style="background:#FFF1C2;color:#6B4E00">لم تُؤدَّ بعد أجرة: ${due.map(mName).join('، ')}. تبقى مطلوبة حتى تؤديها.</div>`:''}<button class="opt" style="border-color:var(--v);background:var(--vl)" data-a="stout" data-i="${id}"><span><b>أرشفة</b><br><span class="mu sm">يتوقف الدخول، ويبقى سجل الأجور والغياب محفوظًا</span></span></button>${paid?'':`<button class="opt" style="border-color:#FFB3B8" data-a="stdel" data-i="${id}"><span><b style="color:var(--re)">حذف نهائي</b><br><span class="mu sm">إذا أُضيف بالخطأ. لا توجد له أي أداءات</span></span></button>`}${Dlg.cancel}`)},
+  open(id){const T=()=>DB.get('staff',id);
+    Dlg.open('<div id="sf" class="col"></div><button class="btn n" data-a="dclose">إغلاق</button>',{sticky:true,draw:()=>{const t=T();if(!t)return Dlg.close();const M=today().slice(0,7),D=Sal.due(t),A=Sal.of(id),ab=A.filter(x=>x.k==='abs').sort((a,b)=>b.date.localeCompare(a.date)),P=A.filter(x=>x.k!=='abs').sort((a,b)=>b.at-a.at),se=Sal.done(id),x=D.length&&Sal.calc(t,D[0]);
+      const l=(a,b,c='')=>`<div class="row" style="border-top:2px solid var(--ln);padding:7px 0;gap:8px"><span class="sp" style="line-height:1.35">${a}</span>${b}${c}</div>`;
+      put('#sf',`<div class="row">${av(t,60)}<div class="sp"><h2>${esc(t.name)}</h2><span class="mu sm">${t.num?ltr(t.num)+' · ':''}${esc(this.job(t))}${t.cids.length?' · '+t.cids.map(i=>esc(cls(i).name)).join('، '):''}${t.phone?' · '+ltr(showPhone(t.phone)):''}</span></div>${t.phone?`<a class="mini" style="background:var(--v);color:#fff" href="tel:${esc(t.phone)}" aria-label="اتصال">${ic('tel')}</a>`:''}</div>
+        <div class="row wrap note" style="background:var(--bg)"><span>الأجرة: <b>${t.wage!=null?dh(t.wage):'غير محددة'}</b></span>${t.start?`<span>البداية: ${ltr(fdate(t.start))}</span>`:''}${this.log(t)?`<span>رمز الدخول: ${DB.get('logins',id)?'موجود ✓':'غير موجود'}</span>`:''}<span>غياب هذا الشهر: ${ltr(ab.filter(a=>a.date.startsWith(M)).reduce((n,a)=>n+a.d,0))} يوم</span></div>
+        ${t.archived?`<div class="note" style="background:#EEE9FF;color:#5A3FE0">غادر(ت) يوم ${ltr(fdate(t.outAt))}</div>`:''}
+        ${x?`<div class="note" style="background:#FFF4E5;color:#8A3F08;font-size:16px">أجرة ${mName(D[0])}: بقي ${dh(Math.max(0,x.net))}${D.length>1?` · وبعدها ${ltr(D.length-1)} أخرى`:''}</div>`:''}
+        <div class="row wrap">${D.length?`<button class="btn g" data-a="stpay" data-i="${id}">أداء الأجرة</button>`:''}${t.archived?`<button class="btn s" data-a="stback" data-i="${id}">رجع إلى العمل</button>`:`${t.wage!=null?`<button class="btn y" data-a="stadv" data-i="${id}">تسبيق</button>`:''}<button class="btn s" data-a="stabs" data-i="${id}">تسجيل غياب</button><button class="btn s" data-a="sted" data-i="${id}">تعديل</button>`}</div>
+        <div class="col ls" style="gap:0;max-height:36vh;overflow:auto"><b>الأداءات <span class="mu xs">آخر 12 شهرًا</span></b>${P.map(p=>l(`<b style="${p.void?'text-decoration:line-through;opacity:.6':''}">${p.k==='adv'?'تسبيق':'أجرة '+mName(p.m)}</b> <span class="mu xs">${ltr(fdate(p.date))}${p.void?' · مُلغى':''}</span>`,`<b>${dh(p.k==='adv'?p.sum:p.net)}</b>`,`<button class="mini" style="background:var(--vl);color:var(--vd)" data-a="salr" data-i="${esc(p.id)}">وصل ${ltr(recNo(p))}</button>`)).join('')||l('<span class="mu sm">لا توجد أداءات بعد</span>','')}
+        <b style="margin-top:12px">الغياب</b>${ab.map(a=>l(`<b>${ltr(fdate(a.date))}</b> <span class="sm">${a.d===.5?'نصف يوم · ':''}${esc(a.why)}</span><br><span class="mu xs">${a.cut?se.has(a.id)?'خُصم':'يُخصم':'بدون خصم'}${a.sub?' · عوّضه(ا) '+esc(DB.get('staff',a.sub)?.name||'؟'):''}</span>`,se.has(a.id)?'':`<button class="mini" style="background:#FFE3E4;color:#A3262D" data-a="absx" data-i="${esc(a.id)}">حذف</button>`)).join('')||l('<span class="mu sm">لا يوجد غياب مسجل</span>','')}</div>`)}});
+    $('#dlg .dlg').style.width='640px';Dlg.o.draw()}
+};
+const Sal={
+  A:{},how:'cash',tid:'',m:'',x:null,key:'',busy:false,
+  win:()=>mAdd(today().slice(0,7),-12),
+  ok:()=>!Cloud.on||!!Cloud.ready.salaries,
+  of:id=>DB.list('salaries').filter(x=>x.tid===id),
+  paid:(id,m)=>DB.get('salaries',`pay_${id}_${m}`),
+  done(id){return new Set(this.of(id).filter(x=>x.k==='pay'&&!x.void).flatMap(x=>x.refs||[]))},
+  away:id=>DB.get('salaries',`abs_${id}_${today()}`),
+  wage(t,m){return (t.hist||[]).slice().sort((a,b)=>a.to.localeCompare(b.to)).find(h=>m<=h.to)?.wage??t.wage},
+  /* الأشهر المطلوبة التي لم تُؤدَّ، من الأقدم */
+  due(t){if(t.wage==null||!t.wf||!this.ok())return [];let m=t.wf<this.win()?this.win():t.wf;const o=[],M=today().slice(0,7),e=t.archived&&t.outAt&&t.outAt.slice(0,7)<M?t.outAt.slice(0,7):M;for(;m<=e;m=mAdd(m,1))if(!this.paid(t.id,m))o.push(m);return o},
+  /* أول شهر تُطبق عليه أجرة جديدة: الجاري، أو ما بعده إذا أُدّي */
+  next(t){let m=today().slice(0,7);if(t.wf>m)m=t.wf;while(this.paid(t.id,m))m=mAdd(m,1);return m},
+  /* أيام العمل بين تاريخين: بدون الأحد إذا كانت القسمة على 26 */
+  days(a,b){let n=0;for(let d=a;d<=b;d=addDays(d,1))if(cfg().dayDiv===30||new Date(d+'T12:00:00Z').getUTCDay())n++;return Math.min(n,cfg().dayDiv)},
+  base(t,m){const w=this.wage(t,m),day=w/cfg().dayDiv,a0=m+'-01',z0=addDays(mAdd(m,1)+'-01',-1),a=t.start>a0&&t.start<=z0?t.start:a0,z=t.archived&&t.outAt>=a0&&t.outAt<z0?t.outAt:z0,part=a!==a0||z!==z0,n=part?this.days(a,z):0,base=part?Math.min(w,r2(n*day)):w;return {w,day,base,part:part?{a,z,n}:null}},
+  calc(t,m){const {w,day,base,part}=this.base(t,m),se=this.done(t.id),I=this.of(t.id).filter(x=>x.k!=='pay'&&!x.void&&!se.has(x.id)&&x.m<=m),ab=I.filter(x=>x.k==='abs'&&x.cut),ad=I.filter(x=>x.k==='adv'),nd=ab.reduce((n,x)=>n+x.d,0),
+      last=this.of(t.id).filter(x=>x.k==='pay'&&!x.void&&x.m<m).sort((x,y)=>y.m.localeCompare(x.m))[0],cut=Math.min(base,r2(nd*day)),adv=r2(ad.reduce((n,x)=>n+x.sum,0)),debt=last?.debt||0;
+    return {w,base,part,nd,cut,adv,debt,refs:I.map(x=>x.id),net:r2(base-cut-adv-debt)}},
+  can(){if(Cloud.on&&Cloud.lapsed()){UI.red('انتهى الاشتراك: لا يمكن الحفظ. اتصل بـ IGH-SOFT.');return false}if(!DB.online()){UI.red('تسجيل الأداء يحتاج الإنترنت، حتى لا يتكرر رقم الوصل.');return false}return this.ok()},
+  open(id){const t=DB.get('staff',id),D=this.due(t);if(!D.length)return UI.toast('كل أجور '+t.name+' مؤداة ✓');this.tid=id;this.m=D[0];this.how='cash';this.key=uid();const x=this.x=this.calc(t,this.m),M=today().slice(0,7);
+    const l=(a,b,c='')=>`<div class="row" style="justify-content:space-between;min-height:34px"><span>${a}</span><b style="${c}">${b}</b></div>`;
+    Dlg.open(`<h2>أجرة ${mName(this.m)} · ${esc(t.name)}</h2>${this.m===M&&+today().slice(8)<20?'<div class="note" style="background:#FFF1C2;color:#6B4E00">الشهر لم ينتهِ بعد. لإعطاء جزء من الأجرة فقط، استعمل «تسبيق».</div>':''}
+      <div class="col" style="gap:4px">${l('الأجرة الشهرية',dh(x.w))}${x.part?l(`عن ${ltr(x.part.n)} يوم عمل (${ltr(fdate(x.part.a))} ← ${ltr(fdate(x.part.z))})`,dh(x.base)):''}
+      <label class="row" style="justify-content:space-between"><span>خصم الغياب <span class="mu xs">${x.nd?ltr(x.nd)+' يوم × '+dh(x.w/cfg().dayDiv):'لا يوجد غياب يُخصم'}</span></span><input class="inp ltr" id="sct" inputmode="decimal" style="width:120px" value="${x.cut||''}" placeholder="0"></label>
+      <label class="row" style="justify-content:space-between"><span>زيادة أو مكافأة</span><input class="inp ltr" id="sbn" inputmode="decimal" style="width:120px" placeholder="0"></label>
+      ${x.adv?l('تسبيقات أُخذت من قبل','− '+dh(x.adv),'color:var(--re)'):''}${x.debt?l('باقٍ على الموظف(ة) من الشهر السابق','− '+dh(x.debt),'color:var(--re)'):''}</div><div id="snt"></div><div class="row wrap" id="shw"></div><div class="row"><button class="btn g big sp" data-a="salgo">تأكيد الأداء</button>${Dlg.cancel}</div>`,{sticky:true,draw:()=>{const n=this.net();
+        put('#snt',n==null?'<div class="note" style="background:#FFE3E4;color:#A3262D">مبلغ غير صحيح</div>':`<div class="note row" style="background:#DDF1E6;color:#146C3C;justify-content:space-between"><b>المبلغ الذي يأخذه الآن</b><b style="font-size:28px" id="sne">${dh(Math.max(0,n))}</b></div>${n<0?`<div class="mu sm">ما أخذه من قبل أكثر من أجرته. الباقي ${dh(-n)} يُخصم من الشهر القادم.</div>`:''}`);put('#shw',Object.entries(HOW).map(([k,v])=>Form.chip(this.how===k,'salhow',k,v)).join(''))}});Dlg.o.draw()},
+  net(){const x=this.x,c=Staff.num($('#sct').value),b=Staff.num($('#sbn').value);if(c===undefined||b===undefined||c>x.base)return null;return r2(x.base-(c||0)+(b||0)-x.adv-x.debt)},
+  async go(){if(this.busy||!this.can())return;const n=this.net(),x=this.x,t=DB.get('staff',this.tid);if(n==null)return UI.red('مبلغ غير صحيح. الخصم لا يتجاوز الأجرة.');this.busy=true;
+    const p={id:`pay_${t.id}_${this.m}`,key:this.key,k:'pay',tid:t.id,m:this.m,date:today(),at:DB.now(),by:who(),y:String(Fee.year(today().slice(0,7))).slice(2),name:t.name,num:t.num||'',job:Staff.job(t),phone:t.phone||'',wage:x.w,base:x.base,days:x.nd,cut:Staff.num($('#sct').value)||0,bonus:Staff.num($('#sbn').value)||0,adv:x.adv,old:x.debt,net:Math.max(0,n),debt:Math.max(0,-n),refs:x.refs,how:this.how};
+    try{const d=await DB.salPut(p);op(`أداء أجرة ${mName(p.m)}: ${t.name} ${p.net} DH · وصل ${recNo(d)}`);this.show(d,true)}catch(e){UI.red('لم يُسجَّل الأداء. '+(e.msg||Cloud.err(e)))}finally{this.busy=false}},
+  advDlg(id){const t=DB.get('staff',id),m=this.next(t),x=this.calc(t,m),mx=Math.max(0,x.net),key='adv_'+uid();this.how='cash';
+    Dlg.open(`<h2>تسبيق · ${esc(t.name)}</h2><div class="mu">يُخصم وحده من أجرة ${mName(m)}. بقي منها ${dh(mx)}${x.adv?' بعد تسبيقات '+dh(x.adv):''}.</div><label class="fld">المبلغ (DH)<input class="inp ltr" id="adv" inputmode="decimal" autofocus style="font-size:24px;font-weight:800;height:56px"></label><div class="row wrap" id="shw"></div><div class="row"><button class="btn g big sp" data-a="okcl">تسجيل التسبيق</button>${Dlg.cancel}</div>`,{sticky:true,draw:()=>put('#shw',Object.entries(HOW).map(([k,v])=>Form.chip(this.how===k,'salhow',k,v)).join('')),save:async()=>{if(this.busy||!this.can())return;const v=Staff.num($('#adv').value);if(!v)return UI.red('اكتب مبلغًا صحيحًا');if(v>mx)return UI.red(`لا يتجاوز التسبيق ما بقي من الأجرة: ${mx} DH`);this.busy=true;
+      try{const d=await DB.salPut({id:key,key,k:'adv',tid:id,m,date:today(),at:DB.now(),by:who(),y:String(Fee.year(today().slice(0,7))).slice(2),name:t.name,num:t.num||'',job:Staff.job(t),phone:t.phone||'',sum:v,how:this.how});op(`تسبيق: ${t.name} ${v} DH · وصل ${recNo(d)}`);this.show(d,true)}catch(e){UI.red('لم يُسجَّل التسبيق. '+(e.msg||Cloud.err(e)))}finally{this.busy=false}}});Dlg.o.draw()},
+  /* ——— الغياب والتعويض ——— */
+  absDlg(id){const t=DB.get('staff',id),S_=Staff.list().filter(x=>x.id!==id&&Staff.log(x)),C=Form.chip;this.A={d:1,why:'مرض',cut:cfg().payCut,sub:''};
+    Dlg.open(`<h2>غياب ${esc(t.name)}</h2><div class="g2"><label class="fld">من<input class="inp" type="date" id="ab1" value="${today()}"></label><label class="fld">إلى<input class="inp" type="date" id="ab2" value="${today()}"></label></div><div id="abx" class="col"></div><div class="row"><button class="btn g big sp" data-a="okcl">تسجيل الغياب</button>${Dlg.cancel}</div>`,{sticky:true,draw:()=>{const a=this.A;
+      put('#abx',`<div class="row wrap">${C(a.d===1,'abk','d:1','يوم كامل')}${C(a.d===.5,'abk','d:0.5','نصف يوم')}</div><div class="fld">السبب<div class="row wrap">${['مرض','ظرف عائلي','رخصة','بدون سبب'].map(w=>C(a.why===w,'abk','why:'+w,w)).join('')}</div></div><div class="fld">الأجرة<div class="row wrap">${C(a.cut,'abk','cut:1','يُخصم')}${C(!a.cut,'abk','cut:0','بدون خصم')}</div></div>
+       ${t.cids.length?`<div class="fld">من يعوّضه(ا) في ${esc(t.cids.map(i=>cls(i).name).join('، '))}؟<div class="row wrap">${C(!a.sub,'abk','sub:','بدون تعويض')}${S_.map(x=>C(a.sub===x.id,'abk','sub:'+x.id,x.name)).join('')}</div></div>${a.sub?`<span class="mu sm">${DB.get('logins',a.sub)?'يدخل(تدخل) برمزه إلى هذا القسم في أيام الغياب فقط.':'ليس له(ا) رمز دخول. يُسجَّل التعويض فقط.'}</span>`:''}`:''}`)},
+      save:()=>{if(Cloud.on&&Cloud.lapsed())return this.can();const a=$('#ab1').value,b=$('#ab2').value||a,A_=this.A,L=[];if(!a||b<a)return UI.red('التاريخ غير صحيح');for(let d=a;d<=b;d=addDays(d,1)){if(L.length>31)return UI.red('سجّل شهرًا واحدًا على الأكثر في كل مرة');if(a===b||new Date(d+'T12:00:00Z').getUTCDay())L.push(d)}
+        const se=this.done(id),N=L.filter(d=>!se.has(`abs_${id}_${d}`)),was=new Set();if(!N.length)return UI.red(L.length?'أُدّيت أجرة هذه الأيام من قبل.':'لا توجد أيام عمل في هذه الفترة.');
+        N.forEach(d=>{const i=`abs_${id}_${d}`,o=DB.get('salaries',i);if(o?.sub)was.add(o.sub);DB.put('salaries',i,{id:i,k:'abs',tid:id,date:d,m:d.slice(0,7),d:A_.d,why:A_.why,cut:A_.cut,sub:t.cids.length?A_.sub:'',cids:t.cids,at:DB.now(),by:who()})});if(A_.sub)was.add(A_.sub);was.forEach(x=>this.subs(x));
+        op(`غياب ${t.name}: ${N.length===1?fdate(N[0]):fdate(N[0])+' ← '+fdate(N[N.length-1])} · ${A_.why}${A_.sub?' · يعوّض: '+DB.get('staff',A_.sub).name:''}`);Dlg.close();UI.toast('سُجّل الغياب')}});Dlg.o.draw()},
+  absDel(i){const a=DB.get('salaries',i);if(!a||this.done(a.tid).has(i))return UI.red('أُدّيت أجرة هذا الغياب. ألغِ وصل الأجرة أولًا.');DB.del('salaries',i);if(a.sub)this.subs(a.sub);op(`حذف غياب ${DB.get('staff',a.tid)?.name||''}: ${fdate(a.date)}`);draw()},
+  /* أيام التعويض القادمة تُكتب في ملف دخول البديل، وتنتهي وحدها */
+  subs(id){const l=DB.get('logins',id),d=today(),o={};if(!l)return;DB.list('salaries').filter(x=>x.k==='abs'&&x.sub===id&&x.date>=d).forEach(x=>o[x.date]=[...new Set([...(o[x.date]||[]),...(x.cids||[])])]);if(!same(l.subs||{},o))DB.put('logins',id,{...l,subs:o})},
+  /* ——— الوصل ——— */
+  html(p,c){const k=cfg(),l=(a,b)=>`<div class="l"><span>${a}</span><b>${b}</b></div>`;return `<div class="rc">${p.void?'<div style="position:absolute;top:40%;right:0;left:0;text-align:center;font-size:14mm;font-weight:800;color:#C8323A;opacity:.35;transform:rotate(-15deg)">مُلغى</div>':''}<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:4.6mm">${esc(k.name)}</b><b>${p.k==='adv'?'وصل تسبيق':'وصل أجرة'} ${ltr(recNo(p))}</b></div><div style="font-size:2.9mm;color:#6B6F85">${esc(k.address||'')} ${ltr(showPhone(k.phone))} · ${c}</div>
+    <div style="margin:2mm 0">الموظف(ة): <b>${esc(p.name)}</b> · ${ltr(p.num)} · ${esc(p.job)}<br>${p.k==='adv'?'يُخصم من أجرة':'أجرة شهر'}: <b>${mName(p.m)}</b></div>${p.k==='adv'?'':l('الأجرة الشهرية',dh(p.wage))+(p.base!==p.wage?l('عن أيام العمل',dh(p.base)):'')+(p.cut?l(`خصم الغياب${p.days?` (${ltr(p.days)} يوم)`:''}`,'− '+dh(p.cut)):'')+(p.bonus?l('زيادة أو مكافأة','+ '+dh(p.bonus)):'')+(p.adv?l('تسبيقات','− '+dh(p.adv)):'')+(p.old?l('باقٍ من الشهر السابق','− '+dh(p.old)):'')}
+    <div class="l" style="border-top:.5mm solid #2B2D42;font-size:4.6mm"><b>المبلغ المؤدّى</b><b>${dh(p.k==='adv'?p.sum:p.net)}</b></div>${p.debt?`<div style="font-size:3mm">يبقى ${dh(p.debt)} يُخصم من الشهر القادم.</div>`:''}<div style="display:flex;justify-content:space-between;font-size:3.1mm"><span>${ltr(fdate(p.date)+' '+hm(p.at))} · ${HOW[p.how]||''}</span><span>توقيع الموظف(ة): ..................</span></div></div>`},
+  show(p,fresh){if(!p)return;$('#print').className='';$('#print').innerHTML=this.html(p,'نسخة الموظف(ة)')+this.html(p,'نسخة الروضة');
+    Dlg.open(`${fresh?'<h2 style="color:var(--grd)">سُجّل ✓</h2>':''}<div style="overflow:auto;padding:4px">${this.html(p,'نسخة الروضة')}</div><div class="row wrap"><button class="btn big sp" data-a="doprint">طباعة للتوقيع</button>${p.void?'':`<button class="btn p big" data-a="salx" data-i="${esc(p.id)}">إلغاء الوصل</button>`}<button class="btn n big" data-a="stopen" data-i="${esc(p.tid)}">ملف الموظف(ة)</button><button class="btn n big" data-a="dclose">إغلاق</button></div>`,{sticky:true})},
+  cancel(i){const p=DB.get('salaries',i);if(!p||p.void||!this.can())return;
+    if(p.k==='adv'&&this.done(p.tid).has(i))return UI.red('خُصم هذا التسبيق من أجرة مؤداة. ألغِ وصل الأجرة أولًا.');
+    if(p.k==='pay'&&this.of(p.tid).some(x=>x.k==='pay'&&!x.void&&x.m>p.m))return UI.red('أُدّيت أجرة شهر بعده. ألغِ الأحدث أولًا.');
+    Dlg.confirm('إلغاء الوصل '+recNo(p),`${p.name} · ${p.k==='adv'?'تسبيق '+p.sum:'أجرة '+mName(p.m)+' '+p.net} DH. يبقى الوصل في السجل بعلامة «مُلغى».`,'إلغاء الوصل',async()=>{try{if(p.k==='adv')DB.set('salaries',i,{void:true,vat:DB.real()});else await DB.salVoid(p);op(`إلغاء وصل ${p.k==='adv'?'تسبيق':'أجرة'} ${recNo(p)}: ${p.name} ${p.k==='adv'?p.sum:p.net} DH`);UI.toast('أُلغي الوصل '+recNo(p))}catch(e){UI.red('لم يُلغَ الوصل. '+(e.msg||Cloud.err(e)))}})}
+};
+PG.staff={st:'all',
+  html:()=>`<div class="page"><div class="row wrap"><h1 class="sp">الموظفون والأجور</h1><button class="btn" data-a="sted" data-i="">${ic('plus')}إضافة موظف(ة)</button></div><div class="g3" id="wst"></div><label class="search">${ic('find')}<input id="q" autocomplete="off" aria-label="ابحث عن موظف" placeholder="الاسم أو الرقم أو الوظيفة أو الهاتف..."></label><div class="row wrap" id="wfl"></div><div id="wl" class="col" style="gap:10px;padding-bottom:60px"></div></div>`,
+  init(){Staff.nums()},
+  draw(){const M=today().slice(0,7),q=latin(UI.q).trim().toLowerCase(),A=Staff.list().map(t=>({t,D:Sal.due(t),aw:Sal.away(t.id)})),O=DB.list('staff').filter(t=>t.archived).map(t=>({t,D:Sal.due(t)})),all=[...A,...O],late=x=>x.D.some(m=>m<M);
+    // المدفوع هذا الشهر = ما خرج فعلًا: أجور وتسبيقات. الباقي = ما لم يُؤدَّ من كل الأشهر حتى الآن
+    const out=DB.list('salaries').filter(x=>x.k!=='abs'&&!x.void&&x.date?.startsWith(M)).reduce((n,x)=>n+(x.k==='adv'?x.sum:x.net),0);let owe=0;all.forEach(x=>{x.owe=0;if(x.D.length){const c=Sal.calc(x.t,x.D[0]);x.owe=Math.max(0,r2(c.net+x.D.slice(1).reduce((n,m)=>n+Sal.base(x.t,m).base,0)));owe+=x.owe}});
+    const G={all:A,due:A.filter(x=>x.D.length),ok:A.filter(x=>!x.D.length&&x.t.wage!=null),aw:A.filter(x=>x.aw),none:A.filter(x=>x.t.wage==null),out:O},box=(t,v,c)=>`<div class="card col" style="gap:2px"><span class="mu sm b">${t}</span><b style="font-size:26px;color:${c}">${v}</b></div>`;
+    put('#wst',box('أُدّي في '+mName(M),dh(out),'var(--grd)')+box('لم يُؤدَّ بعد',dh(owe),'#8A3F08')+box('غائبون اليوم',ltr(G.aw.length),G.aw.length?'var(--re)':'var(--grd)'));
+    put('#wfl',[['all','الكل'],['due','لم تُؤدَّ أجرته'],['ok','مؤداة'],['aw','غائب اليوم'],['none','بدون أجرة'],['out','غادروا']].filter(x=>x[0]==='all'||G[x[0]].length||this.st===x[0]).map(x=>Form.chip(this.st===x[0],'stf',x[0],`${x[1]} (${G[x[0]].length})`)).join(''));
+    put('#wl',!Sal.ok()?'<div class="mu b" style="text-align:center;padding:40px">جارٍ التحميل...</div>':G[this.st].filter(({t})=>!q||[t.name,t.num,Staff.job(t),t.phone].join(' ').toLowerCase().includes(q)).map(x=>{const {t,D,aw,owe}=x;return `<div class="sr prow"><div class="row" style="min-width:0">${av(t,44)}<div style="line-height:1.35;min-width:0"><b style="font-size:17px">${esc(t.name)}</b><br><span class="xs mu">${t.num?ltr(t.num)+' · ':''}${esc(Staff.job(t))}${t.cids.length?' · '+t.cids.map(i=>esc(cls(i).name)).join('، '):''}</span></div></div>
+      <div class="hm sm" style="line-height:1.4">${aw?`<span class="tag" style="background:#FFE3E4;color:#A3262D">غائب(ة) اليوم${aw.sub?' · يعوّض: '+esc(DB.get('staff',aw.sub)?.name||'؟'):''}</span>`:D.length?`<span class="mu">أجرة ${esc(D.slice(0,3).map(mName).join('، '))}</span>`:''}</div>
+      <div class="hm"><b style="color:${late(x)?'var(--re)':D.length?'#8A3F08':'var(--grd)'}">${D.length?dh(owe):t.wage==null?'<span class="mu sm">الأجرة غير محددة</span>':'مؤداة ✓'}</b></div><div class="row" style="gap:6px;justify-content:flex-end">${D.length?`<button class="btn g" data-a="stpay" data-i="${t.id}">أداء</button>`:''}<button class="btn s" data-a="stopen" data-i="${t.id}">الملف</button></div></div>`}).join('')||`<div class="mu b" style="text-align:center;padding:40px">${A.length?'لا أحد هنا':'لم يُضف أي موظف بعد'}</div>`)}
+};
 /* طابور التذكير: رسالة واحدة لكل ولي عن كل أطفاله، ولا يُذكَّر مرتين في اليوم */
 const Rem={Q:[],i:0,sent:0,
   msg(L){const s=L[0].s,T=L.reduce((n,x)=>n+x.owe,0);return fill(cfg().waPay,{'الولي':s.parent,'التفاصيل':L.map(x=>`- ${x.s.first}: ${Fee.text(x.O)}`).join('\n'),'المبلغ':r2(T)+' DH','الشهر':mName(today().slice(0,7)),'الروضة':cfg().name})},
@@ -1101,17 +1230,19 @@ PG.settings={
    <section class="card col"><h3>عام</h3>${f('name','اسم الروضة')}<div class="g2">${f('phone','الهاتف','dir="ltr" inputmode="tel"')}${f('year','السنة الدراسية','dir="ltr" placeholder="2026/2027"')}</div>${f('address','العنوان')}</section>
    <section class="card col"><h3>الأمان</h3><button class="btn s" data-a="chpin">تغيير رمز المدير</button><div class="fld">القفل التلقائي بعد<div class="row" id="s1"></div></div></section>
    <section class="card col"><h3>الأقساط والرسوم</h3><button class="btn s" data-a="feeset">أنواع الرسوم وبداية الحساب</button></section>
+   <section class="card col"><h3>الأجور</h3><div class="fld">غياب الموظف<div class="row wrap" id="s5"></div></div><div class="fld">قيمة اليوم<div class="row wrap" id="s6"></div></div><span class="mu xs">هذا هو الاختيار المقترح. يمكنك تغييره لكل غياب، وتعديل المبلغ عند الأداء.</span></section>
    <section class="card col"><h3>التلقيح</h3><button class="btn s" data-a="vacset">أعمار التلقيح</button>${f('vacBefore','التنبيه قبل بلوغ السن (يوم)','dir="ltr" inputmode="numeric" data-n="0-60"')}</section>
    <section class="card col"><h3>رسائل واتساب</h3>${[['waLate','تأخر الاستلام','{الولي} {الطفل} {الروضة}'],['waPay','تذكير الأقساط','{الولي} {التفاصيل} {المبلغ} {الشهر} {الروضة}'],['waBook','طلب دفتر التلقيح','{الولي} {الطفل} {الروضة}'],['waVac','موعد التلقيح','{الولي} {الطفل} {التلقيح} {التاريخ} {الروضة}']].map(([k,t,h])=>`<details class="note" style="background:var(--bg)"><summary style="cursor:pointer;min-height:32px">${t}</summary><textarea class="inp" data-s="${k}" aria-label="${t}" style="height:130px;padding:10px 14px;resize:vertical;line-height:1.6;font-family:inherit">${esc(c[k])}</textarea><span class="mu xs">الخانات: ${h}</span></details>`).join('')}</section></div><div>
    <section class="card col"><h3>الدوام</h3><div class="row wrap" id="s2"></div><div class="fld"><span id="s2t"></span><div class="row" dir="rtl">${tm(0,'from')}<span>إلى</span>${tm(0,'to')}</div></div><div class="fld" id="s2b">الدوام المسائي<div class="row">${tm(1,'from')}<span>إلى</span>${tm(1,'to')}</div></div><div class="row wrap" id="s3"></div>${f('grace','مهلة الاستلام بعد نهاية الدوام (دقيقة)','dir="ltr" inputmode="numeric" data-n="0-120"')}${f('attDue','تنبيه إذا لم يُرسل القسم الغياب بعد (دقيقة من بداية الدوام، 0 = بدون تنبيه)','dir="ltr" inputmode="numeric" data-n="0-240"')}</section>
    <section class="card col"><h3>النداء</h3><div class="g2">${f('ring','تكرار الرنة (ثانية)','dir="ltr" inputmode="numeric" data-n="10-300"')}${f('red','اللون الأحمر بعد (ثانية)','dir="ltr" inputmode="numeric" data-n="20-600"')}</div>${f('slow','تذكير القسم بعد «سيتأخر قليلًا» (دقيقة)','dir="ltr" inputmode="numeric" data-n="1-15"')}<div class="fld">نداء الإخوة<div class="row wrap" id="s4"></div></div></section>
-   <section class="card col"><h3>النسخة الاحتياطية</h3><div id="bk"></div><span class="mu xs">الملف فيه أسماء الأطفال وهواتف أهلهم: احفظه في مكان خاص (مفتاح USB مثلًا) ولا ترسله في مجموعات واتساب.</span></section>
+   <section class="card col"><h3>النسخة الاحتياطية</h3><div id="bk"></div><span class="mu xs">الملف فيه أسماء الأطفال وهواتف أهلهم وأجور الموظفين: احفظه في مكان خاص (مفتاح USB مثلًا) ولا ترسله في مجموعات واتساب.</span></section>
    ${Cloud.on?`<section class="card col"><h3>البرنامج</h3><span class="mu sm">${ltr(DB.school)} · النسخة ${ltr(BUILD)}</span></section>`:`<section class="card col"><h3>النسخة التجريبية ${BUILD}</h3><span class="mu sm">تمسح كل ما على هذا الجهاز وتعيد الأسماء الخيالية ورمز المدير ${ltr('1234')}.</span><button class="btn p" data-a="reset">إعادة بيانات التجربة</button></section>`}</div></div></div>`},
   draw(){const c=cfg(),C=Form.chip,bl=Backup.last(),off=Backup.busy?'disabled':'';
     put('#bk',`<div class="col"><b style="color:${Backup.due()?'var(--re)':'inherit'}">${bl?'آخر نسخة: '+ltr(fdate(parts(bl).date)+' '+hm(bl)):'لم تُنزَّل أي نسخة بعد'}</b><button class="btn" data-a="bksave" ${off}>${Backup.busy?'انتظر...':'تنزيل نسخة احتياطية'}</button><button class="btn s" data-a="bkpick" ${off}>استرجاع من نسخة</button></div>`);
     put('#s1',[1,2,5].map(n=>C(c.autolock===n,'sv','autolock:'+n,n===1?'دقيقة':n===2?'دقيقتين':'5 دقائق')).join(''));
     put('#s2',C(!two(),'sess','1','دوام واحد')+C(two(),'sess','2','دوامان'));put('#s2t',two()?'الدوام الصباحي':'الدوام');$('#s2b').classList.toggle('hide',!two());
     put('#s3',two()?C(c.oneShift,'st','oneShift',(c.oneShift?'✓ ':'')+'حضور دوام واحد لبعض التلاميذ')+C(c.lunch,'st','lunch',(c.lunch?'✓ ':'')+'البقاء وقت الغداء'):'');
+    put('#s5',C(c.payCut,'st',c.payCut?'':'payCut','يُخصم من الأجرة')+C(!c.payCut,'st',c.payCut?'payCut':'','لا يُخصم'));put('#s6',C(c.dayDiv===26,'sv','dayDiv:26','الأجرة ÷ 26')+C(c.dayDiv===30,'sv','dayDiv:30','الأجرة ÷ 30'));
     put('#s4',C(c.sib==='ask','sv','sib:ask','بالسؤال')+C(c.sib==='auto','sv','sib:auto','تلقائي'))},
   field(e){const k=e.dataset.s;let v=latin(e.value).trim(),bad=false;
     if(e.dataset.n){const [a,b]=e.dataset.n.split('-');bad=!/^\d+$/.test(v)||+v<+a||+v>+b;v=+v}
@@ -1137,6 +1268,7 @@ const Backup={
     try{
       const o={app:'rawda',v:1,build:BUILD,school:DB.school,name:cfg().name,at:DB.real(),settings:DB.get('settings','main')||{},data:{},history:{days:this.DAYS,logs:await this.recent('logs'),attendance:await this.recent('attendance')}};
       o.payments=Cloud.on?(await FB.getDocs(Cloud.col('payments'))).docs.map(d=>Cloud.inn('payments',d.id,d.data())):DB.list('payments');
+      o.salaries=Cloud.on?(await FB.getDocs(Cloud.col('salaries'))).docs.map(d=>Cloud.inn('salaries',d.id,d.data())):DB.list('salaries');
       this.COLS.forEach(c=>o.data[c]=DB.list(c));
       const p=parts(o.at),a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(o)],{type:'application/json'}));
       a.href=u;a.download=`rawda_${DB.school}_${p.date}_${p.hm.replace(':','-')}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
@@ -1152,6 +1284,7 @@ const Backup={
       billing:x=>['fee','disc'].every(k=>x[k]==null||Number.isFinite(x[k]))&&(x.hist==null||Array.isArray(x.hist)&&x.hist.every(h=>h&&str(h.to)))&&Object.values(x.paid||{}).every(v=>v&&Number.isFinite(v.a)),staff:x=>str(x.name)&&str(x.phone)&&ids(x.cids),counters:x=>Number.isInteger(x.last)};
     for(const c of this.COLS)if(!Array.isArray(o.data[c])||!o.data[c].every(x=>x&&id(x.id)&&good[c](x)))throw 'الملف تالف أو معدَّل، لم يُسترجع شيء.';
     if(o.payments!=null&&!(Array.isArray(o.payments)&&o.payments.every(x=>x&&id(x.id)&&id(x.sid)&&Number.isFinite(x.sum)&&Number.isInteger(x.no)&&str(x.date)&&Array.isArray(x.items)&&x.items.every(i=>i&&str(i.t)&&Number.isFinite(i.a)))))throw 'الملف تالف أو معدَّل، لم يُسترجع شيء.';
+    if(o.salaries!=null&&!(Array.isArray(o.salaries)&&o.salaries.every(x=>x&&id(x.id)&&id(x.tid)&&/^(abs|adv|pay)$/.test(x.k)&&/^\d{4}-\d\d$/.test(x.m)&&str(x.date)&&(x.k==='abs'?Number.isFinite(x.d):Number.isInteger(x.no)&&Number.isFinite(x.k==='adv'?x.sum:x.net)))))throw 'الملف تالف أو معدَّل، لم يُسترجع شيء.';
     if(!o.settings||typeof o.settings!=='object'||!Number.isFinite(o.at))throw 'الملف تالف أو معدَّل، لم يُسترجع شيء.';
     return o},
   /* ما سيُكتب فعلًا. لا يُحذف شيء موجود، ولا تعود بطاقة أُلغيت، ولا يرجع عداد الأرقام إلى الخلف */
@@ -1164,15 +1297,16 @@ const Backup={
     const back=new Set();o.data.billing.forEach(d=>{if(out.has(d.id))return;const cur=DB.get('billing',d.id);if(!cur){back.add(d.id);return put('billing',d)}const {paid,card,...r}=d;if(cur.paid)r.paid=cur.paid;if(cur.card)r.card=cur.card;put('billing',r)});
     (o.payments||[]).forEach(p=>back.has(p.sid)&&put('payments',p));
     o.data.counters.forEach(d=>put('counters',{...d,last:Math.max(d.last,DB.get('counters',d.id)?.last||0)}));
-    o.data.staff.forEach(d=>{if(DB.list('staff').some(x=>x.phone===d.phone&&x.id!==d.id)){n.skip++;return}put('staff',d);
-      const l=DB.get('logins',d.id);if(l)put('logins',{...l,name:d.name,phone:d.phone,cids:d.cids});else n.pins++});
+    o.data.staff.forEach(d=>{if(d.phone&&DB.list('staff').some(x=>x.phone===d.phone&&x.id!==d.id)){n.skip++;return}const cur=DB.get('staff',d.id);put('staff',{...cur,...d});
+      if(!cur)(o.salaries||[]).forEach(x=>x.tid===d.id&&put('salaries',x)); // سجل أجور من حُذف يعود معه
+      const l=DB.get('logins',d.id);if(l)put('logins',{...l,name:d.name,phone:d.phone,cids:d.cids});else if(!d.archived&&(d.job||'teacher')==='teacher')n.pins++});
     const main={...o.settings,id:'main'};if(!same(DB.get('settings','main')||{},main)){w.push(['settings',main]);n.set=1}
     return {w,n}},
   async read(file){
     if(!this.ready())return UI.red('الاسترجاع يحتاج الإنترنت.');if(Cloud.on&&Cloud.lapsed())return UI.red('انتهى الاشتراك: لا يمكن الاسترجاع. اتصل بـ IGH-SOFT.');
     if(file.size>6e7)return UI.red('هذا الملف كبير جدًا، وليس نسخة احتياطية.');
     let o;try{o=this.parse(await file.text())}catch(e){return UI.red(typeof e==='string'?e:'تعذّر فتح الملف.')}
-    const {w,n}=this.plan(o),p=parts(o.at),T={classes:'الأقسام',students:'التلاميذ',staff:'الأساتذة',billing:'الأقساط'};
+    const {w,n}=this.plan(o),p=parts(o.at),T={classes:'الأقسام',students:'التلاميذ',staff:'الموظفون',billing:'الأقساط'};
     Dlg.open(`<h2>استرجاع من نسخة</h2><div class="note" style="background:var(--vl)"><b>${esc(o.name||'')}</b> · نسخة يوم ${ltr(fdate(p.date)+' '+p.hm)}</div>
       ${w.length?`<div class="col" style="gap:4px">${Object.entries(T).map(([k,t])=>`<div class="row"><b class="sp">${t}</b><span class="sm">في الملف ${ltr(o.data[k].length)} · يُضاف ${ltr(n.add[k]||0)} · يتغير ${ltr(n.upd[k]||0)}</span></div>`).join('')}${n.set?'<div class="sm">وتعود الإعدادات كما كانت في النسخة.</div>':''}</div>
       <div class="mu sm">ما أضفته بعد هذه النسخة يبقى ولا يُحذف. لكن التعديلات اللاحقة على الملفات التي «تتغير» تعود إلى قيمتها القديمة. الأداءات المسجلة لا تتغير. السجلات والغياب في الملف للاطلاع فقط ولا تُسترجع.</div>
@@ -1295,7 +1429,7 @@ const Tab={
     DB.set('attendance',K('c_'+D.cid,D.i),{cid:D.cid,sent:true,at:n,abs,by});op(`إرسال غياب ${cls(D.cid).name}: ${abs}`);this.dr=null;UI.toast('أُرسل الغياب إلى الإدارة')},
   /* هل ما زال هذا الجهاز مربوطًا؟ نخرج فقط إذا أكد الخادم نفسه أن المدير فك الربط، لا لأن البيانات تأخرت */
   chk:0,miss:0,async still(){const r=DEV.d.role;if(view!==this||this.preview||!/^(tablet|teacher)$/.test(r)||!DB.online())return;
-    const d=DEV.d,tb=['tablets',d.id,x=>!x],lg=['logins',d.tid,x=>!x?.cids?.includes(d.cid)],q=(r==='tablet'?[tb]:d.home?[tb,lg]:[lg]).find(([c,i,g])=>g(DB.get(c,i)));
+    const d=DEV.d,tb=['tablets',d.id,x=>!x],lg=['logins',d.tid,x=>!cidsOf(x).includes(d.cid)],q=(r==='tablet'?[tb]:d.home?[tb,lg]:[lg]).find(([c,i,g])=>g(DB.get(c,i)));
     if(!q){this.miss=0;return}if(Date.now()-this.chk<3000)return;this.chk=Date.now();
     let x;try{x=await DB.fetch(q[0],q[1])}catch(e){return}if(!q[2](x))this.miss=0;else if((++this.miss>=3||!Cloud.on)&&DEV.d.role===r){this.miss=0;if(q===tb)DEV.save({home:null});A.logout()}},
   st:null,nk:'act',nd:{},
@@ -1323,7 +1457,7 @@ const Tab={
     const W=S.active().filter(x=>x.cid===c.id&&x.status!=='down'&&!S.lost(x)&&Away.wait(x)&&DB.get('students',x.sid));
     put('#tw',W.length?`<div class="row wrap" style="padding:10px 26px 0">${W.map(x=>`<div class="row" style="background:#FFE9D6;border:3px solid #FFB86B;border-radius:18px;padding:6px 8px 6px 14px"><span style="line-height:1.3"><b>${esc(fullName(DB.get('students',x.sid)))}</b><br><span class="xs b" style="color:#8A3D12">نودي عليه · ${esc(Away.txt(Away.call(x)))}</span></span><button class="btn g" data-a="down" data-i="${x.id}">${ic('ok')}نزل</button></div>`).join('')}</div>`:'');
     $('#tb').classList.toggle('ringing',P.length>0);
-    put('#th',`<div class="row wrap"><span class="tag" style="--c:${esc(c.color)};font-size:22px;padding:2px 18px">${esc(c.name)}</span><b class="sm">${P.length?'نداء من الإدارة':esc(DEV.d.role==='teacher'&&!this.preview?DEV.d.name:DB.list('logins').filter(x=>x.cids.includes(c.id)).map(x=>x.name).join('، '))}</b></div><div class="row wrap">${this.preview?'<button class="btn y" data-a="unprev">رجوع إلى المدير</button>':DEV.d.role==='teacher'?`<button class="btn n" data-a="logout">${DEV.d.home?'خروج الأستاذ(ة)':'خروج'}</button>`:DEV.d.role==='tablet'?'<button class="btn s" data-a="tin">دخول الأستاذ(ة)</button>':''}${pill(inn.length,'في القسم','#DDF1E6','#146C3C')}${eat.length?pill(eat.length,'للغداء','#FFF1C2','#6B4E00'):''}${pill(gone.length,'نزلوا','#EEE9FF','#5A3FE0')}${pill(out.length,'غائبون','#FFE3E4','#A3262D')}<b class="xs">${this.started?'● الصوت مفعّل':''}</b></div>`);
+    put('#th',`<div class="row wrap"><span class="tag" style="--c:${esc(c.color)};font-size:22px;padding:2px 18px">${esc(c.name)}</span><b class="sm">${P.length?'نداء من الإدارة':esc(DEV.d.role==='teacher'&&!this.preview?DEV.d.name:DB.list('logins').filter(x=>cidsOf(x).includes(c.id)).map(x=>x.name).join('، '))}</b></div><div class="row wrap">${this.preview?'<button class="btn y" data-a="unprev">رجوع إلى المدير</button>':DEV.d.role==='teacher'?`<button class="btn n" data-a="logout">${DEV.d.home?'خروج الأستاذ(ة)':'خروج'}</button>`:DEV.d.role==='tablet'?'<button class="btn s" data-a="tin">دخول الأستاذ(ة)</button>':''}${pill(inn.length,'في القسم','#DDF1E6','#146C3C')}${eat.length?pill(eat.length,'للغداء','#FFF1C2','#6B4E00'):''}${pill(gone.length,'نزلوا','#EEE9FF','#5A3FE0')}${pill(out.length,'غائبون','#FFE3E4','#A3262D')}<b class="xs">${this.started?'● الصوت مفعّل':''}</b></div>`);
     if(P.length){const grp=P.filter(x=>x===P[0]||!!x.fam&&x.fam===P[0].fam),rest=P.filter(x=>!grp.includes(x)),dn=(x,big)=>`<button class="btn g ${big?'':'big'}" style="${big?'width:min(400px,100%);min-height:80px;font-size:34px;border-radius:24px':'width:100%'}" data-a="down" data-i="${x.id}">${ic('ok')}نزل</button>`;
       put('#tm',`<div class="card sp" style="display:flex;align-items:center;justify-content:center;gap:26px;flex-wrap:wrap;overflow:auto;border-radius:32px;box-shadow:0 10px 0 var(--yd)">${grp.map(x=>{const s=DB.get('students',x.sid);return `<div class="col" style="align-items:center;gap:16px;flex:1;min-width:260px">${av(s,140,'pop')}<div class="tname" ${grp.length>1?'style="font-size:clamp(32px,4.2vw,54px)"':''}>${esc(fullName(s))}</div>${dn(x,1)}${(a=>`${a?`<b class="note" style="background:#FFE9D6;color:#8A3D12">${esc(Away.txt(a))}</b>`:''}<div class="row wrap" style="justify-content:center">${!Cloud.feat()?'':Away.call(x)?`<button class="btn y" style="min-height:52px" data-a="still" data-i="${x.id}">ما زال ${esc(Away.WHY[a.why])}</button>`:`<button class="btn y" style="min-height:52px" data-a="slowq" data-i="${x.id}">سيتأخر قليلًا</button>`}<button class="btn n" style="min-height:52px" data-a="missq" data-i="${x.id}">غير موجود في القسم</button></div>`)(Away.of(x.sid,x.sess))}</div>`}).join('')}<div class="mu" style="width:100%;text-align:center">وليّه ينتظر في الأسفل · النداء ${ltr(hm(P[0].at))}</div></div>${rest.length?`<aside class="col" style="width:320px;overflow:auto;padding-bottom:8px"><h3>نداءات أخرى في الانتظار</h3>${rest.map(x=>{const s=DB.get('students',x.sid);return `<div class="card col" style="padding:14px;box-shadow:0 6px 0 var(--yd)"><div class="row">${av(s,50)}<b class="big">${esc(fullName(s))}</b></div>${dn(x)}</div>`}).join('')}</aside>`:''}`)
     }else if(this.dr){
@@ -1415,9 +1549,12 @@ const A={
   cok(){const f=Dlg.o.fn;if(latin($('#cc').value)!==Dlg.o.code)return;Dlg.close();f()},okcl:()=>Dlg.o.save(),pickc:i=>Dlg.o.pick(i),
   edcl:i=>PG.classes.edit(i),edte:i=>PG.classes.teacher(i),pair:i=>PG.classes.pair(i),unpair(i){DB.list('tablets').filter(t=>t.cid===i).forEach(t=>DB.del('tablets',t.id));op('فك ربط تاب '+cls(i).name)},
   rmcl(i){const n=DB.list('students').filter(s=>s.cid===i).length;if(n)return UI.red(`لا يمكن حذف قسم فيه ${nKids(n)} (مع الأرشيف). انقلهم أولًا.`);const c=cls(i);Dlg.confirm('حذف '+c.name,'يُفك ربطه بالأساتذة والتاب.','حذف القسم',()=>{A.unpair(i);['staff','logins'].forEach(k=>DB.list(k).forEach(t=>t.cids.includes(i)&&DB.set(k,t.id,{cids:t.cids.filter(x=>x!==i)})));DB.del('classes',i);op('حذف قسم: '+c.name);if(UI.fcls===i)UI.fcls='all'})},
-  rmte(i){const t=DB.get('staff',i);Dlg.confirm('حذف '+t.name,'لن يستطيع(تستطيع) الدخول بعد الآن.','حذف',()=>{DB.del('staff',i);DB.del('logins',i);op('حذف أستاذ(ة): '+t.name)})},
+  rmte:i=>Staff.out(i),stout(i){const t=DB.get('staff',i);DB.set('staff',i,{archived:true,outAt:today(),cids:[]});DB.del('logins',i);op('مغادرة موظف(ة): '+t.name);Dlg.close();UI.toast('أُرشف '+t.name)},
+  stdel(i){const t=DB.get('staff',i);Dlg.confirm('حذف '+t.name,'لن يستطيع(تستطيع) الدخول بعد الآن.','حذف',()=>{Sal.of(i).forEach(x=>DB.del('salaries',x.id));DB.del('staff',i);DB.del('logins',i);op('حذف موظف(ة): '+t.name)})},
+  stback(i){const t=DB.get('staff',i);if(Sal.due(t).length)return UI.red('أدِّ أجرته(ا) القديمة أولًا، ثم أرجعه(ا).');DB.set('staff',i,{archived:false,outAt:'',...(t.wage!=null?{wf:Sal.next({...t,wf:''}),start:today()}:{})});op('رجوع موظف(ة): '+DB.get('staff',i).name);Dlg.close();Staff.edit(i)},
+  stf(i){PG.staff.st=i;draw()},sted:i=>Staff.edit(i),stopen:i=>Staff.open(i),stabs:i=>Sal.absDlg(i),stadv:i=>Sal.advDlg(i),stpay:i=>Sal.open(i),salhow(i){Sal.how=i;Dlg.o.draw()},salgo:()=>Sal.go(),salr:i=>Sal.show(DB.get('salaries',i)),salx:i=>Sal.cancel(i),absx:i=>Sal.absDel(i),abk(i){const [k,v]=i.split(':');Sal.A[k]=k==='d'?+v:k==='cut'?v==='1':v;if(k==='why')Sal.A.cut=v!=='رخصة'&&cfg().payCut;Dlg.o.draw()},
   ltab(i){PG.logs.tab=i;draw()},
-  sv(i){const [k,v]=i.split(':');save1({[k]:k==='autolock'?+v:v})},st:i=>save1({[i]:!cfg()[i]}),
+  sv(i){const [k,v]=i.split(':');save1({[k]:/^(autolock|dayDiv)$/.test(k)?+v:v})},st:i=>i&&save1({[i]:!cfg()[i]}),
   sess(i){const s=cfg().sessions;if(+i===s.length)return;if(i==='1')save1({sessions:[s[0]]});else{$('[data-t="1.from"]').value='14:00';$('[data-t="1.to"]').value='17:00';if(s[0].to>'14:00')return UI.red('الدوام الأول ينتهي بعد 14:00. عدّل وقته أولًا، ثم أضف الثاني.');save1({sessions:[s[0],{from:'14:00',to:'17:00'}]})}},
   imp:()=>Admin.need(()=>Import.open()),imppick:()=>pickFile('.xlsx',f=>Import.read(f)),impgo:()=>Import.write(),impundo:()=>Import.undo(),
   bksave:()=>Backup.save(),bkgo:()=>Dlg.o.go(),bkpick:()=>pickFile('.json,application/json',f=>Backup.read(f)),
@@ -1480,7 +1617,8 @@ function draw(){if(dq)return;dq=setTimeout(()=>{dq=0;if(D.on)return;if(Cloud.on&
 async function seed(){
   save1({name:'روضة ابن خلدون',phone:'0500000000',payFrom:'2026-09',svcs:[{id:'reg',name:'التسجيل',f:'y',p:300},{id:'sup',name:'المستهلكات',f:'y',p:200},{id:'bus',name:'النقل',f:'m',p:150}]});DB.put('secure','admin',{id:'admin',temp:true,...await mkPin('1234')});
   [['c1','قسم 1',0],['c2','قسم 2',1],['c3','قسم 3',2]].forEach(([i,name,n])=>DB.set('classes',i,{name,color:COL[n],order:n}));
-  for(const [i,name,phone,pin,cids] of [['t1','سناء','0600000014','2580',['c1']],['t2','مريم','0600000052','2581',['c2']],['t3','هدى','0700000030','2582',['c3','c2']]]){DB.set('staff',i,{name,phone,sex:'f',cids,job:'teacher'});DB.set('logins',i,{name,phone,cids,pin:await mkPin(pin)})}
+  for(const [i,name,phone,pin,cids] of [['t1','سناء','0600000014','2580',['c1']],['t2','مريم','0600000052','2581',['c2']],['t3','هدى','0700000030','2582',['c3','c2']]]){DB.set('staff',i,{name,phone,sex:'f',cids,job:'teacher',num:'E00'+i[1],wage:3000,start:'2025-09-01',wf:today().slice(0,7)});DB.set('logins',i,{name,phone,cids,pin:await mkPin(pin)})}
+  DB.set('staff','t4',{name:'حسن',phone:'',sex:'m',cids:[],job:'guard',num:'E004',wage:2600,start:'2025-09-01',wf:today().slice(0,7)});DB.set('counters','num_E',{last:4});
   const R=[['ياسين','بناني','Yassine','Bennani','c1','m','كريم بناني','0600000021','كريم:الأب,فاطمة:الأم,عبد الله:الجد'],['آدم','العلوي','Adam','Alaoui','c1','m','سعاد العلوي','0600000047','سعاد:الأم,يوسف:الأب'],['ريم','الإدريسي','Rim','Idrissi','c1','f','هشام الإدريسي','0700000005','هشام:الأب'],['يوسف','التازي','Youssef','Tazi','c1','m','خالد التازي','0600000033','خالد:الأب,منى:الأم'],['سلمى','بناني','Salma','Bennani','c2','f','كريم بناني','0600000021','كريم:الأب,فاطمة:الأم,عبد الله:الجد'],['إيناس','المرابط','Inès','Mrabet','c2','f','نادية المرابط','0600000088','نادية:الأم'],['حمزة','الفاسي','Hamza','El Fassi','c2','m','رشيد الفاسي','0700000016','رشيد:الأب,سميرة:الأم'],['مريم','الصقلي','Meryem','Sqalli','c2','f','أمين الصقلي','0600000071','أمين:الأب'],['عمر','بنجلون','Omar','Benjelloun','c3','m','ليلى بنجلون','0600000039','ليلى:الأم'],['زينب','الشرقاوي','Zineb','Cherkaoui','c3','f','عادل الشرقاوي','0600000062','عادل:الأب'],['أنس','الحسني','Anas','Hassani','c3','m','جميلة الحسني','0600000093','جميلة:الأم'],['نور الهدى','العمراني','Nour El Houda','Amrani','c3','f','طارق العمراني','0600000055','طارق:الأب']];
   const d=today();
   R.forEach((r,n)=>{const i='s'+(n+1);DB.set('students',i,{num:p3(n+1)+'_26',first:r[0],last:r[1],fr1:r[2],fr2:r[3],fr:r[2]+' '+r[3],cid:r[4],sex:r[5],parent:r[6],phone:r[7],phone2:'',auth:r[8].split(',').map(x=>({name:x.split(':')[0],rel:x.split(':')[1]})),shift:'both',lunch:n===6,health:n===1?['حساسية']:[],healthNote:n===1?'الفول السوداني':'',reg:'2026-09-01',birth:`${2024-Math.floor(n/4)}-0${n%9+1}-12`,vac:{book:n%5!==4,d:n<4?{}:{v18:'2026-09-01'}},card:n===0?{ver:2,valid:true,hist:[{ver:1,on:'2026-09-05',why:'ضياع',off:'2026-10-10'},{ver:2,on:'2026-10-10'}]}:{ver:1,valid:true,hist:[{ver:1,on:'2026-09-05'}]}});DB.set('billing',i,{fee:600+50*(n%3),disc:n===4?100:null,sv:n%4===0?{bus:150}:{},part:n%3===0,card:{codes:[{c:Card.make(),n:n===0?2:1,who:''}],old:n===0?[Card.make()]:[]}})});
