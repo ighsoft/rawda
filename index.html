@@ -59,6 +59,7 @@ nav.side a svg.lk{width:16px;height:16px}
 .clock .t{font-size:30px;font-weight:800;line-height:1;color:var(--y);display:block;text-align:right}
 .bell{display:flex;align-items:center;gap:8px;margin:0 4px 10px;min-height:44px;padding:0 12px;border-radius:14px;background:rgba(255,255,255,.18);color:#fff;font-weight:800;font-size:15px;flex-shrink:0}
 .nvb{flex:1;min-width:0;min-height:44px;padding:0 2px;border-radius:14px;border:2px solid rgba(255,255,255,.55);background:none;color:#fff;font-weight:800;font-size:13px;white-space:nowrap}
+.ldot{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;color:#fff;font:800 11px/1 sans-serif;border:2px solid #fff;box-sizing:content-box;margin-inline-end:6px;vertical-align:-3px}
 .cnt{min-width:24px;height:24px;border-radius:99px;background:#D93A41;color:#fff;font-size:13px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
 main{flex:1;min-width:0;height:100%;position:relative;overflow:hidden}
 .page{height:100%;overflow:auto;padding:22px 26px;display:flex;flex-direction:column;gap:14px}
@@ -196,7 +197,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 <script>
 'use strict';
 /* ═══════════ 1) أدوات عامة ═══════════ */
-const BUILD='r1-24';
+const BUILD='r1-25';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -859,18 +860,34 @@ const Ab={
     D.forEach((d,q)=>{classes().forEach(c=>{for(let i=0;i<n;i++)P(d,i,'c_'+c.id,{cid:c.id,sent:true})});if(q<3)A_(d,'s6','absent');if(q<5)A_(d,'s9','just');if(q<4)P(d,0,'s2',{sid:'s2',state:'late'});if(q===6)A_(d,'s4','absent')});
     const i=S.idx();classes().forEach(c=>DB.set('attendance',K('c_'+c.id,i),{cid:c.id,sent:true,at:DB.now(),by:'التجربة'}));['s1','s5','s6'].forEach(k=>DB.set('attendance',K(k,i),{sid:k,state:'absent',at:DB.now(),reason:''}));Dlg.close();Admin.go('call',true);UI.toast('أُضيفت أيام غياب خيالية. افتح «الغائبون» والتنبيهات')}
 };
+/* اتصال القسم: مصدر واحد للنداء والتنبيهات وصفحة الأقسام. يكفي جهاز واحد متصل، فالتاب القديم الذي استُبدل لا يُحسب.
+   ev: كل كم ثانية يرسل التاب إشارته. إشارتان ضائعتان = غير متصل */
+const Link={
+  T:{ok:['متصل','#13A06A','✓'],mute:['مفتوح بدون صوت','#D98A00','!'],off:['غير متصل','#D92D3A','✕'],none:['لا يوجد تاب مربوط','#A9A6B5','–'],me:['غير معروف: هذا الجهاز بدون إنترنت','#A9A6B5','؟']},
+  open(){const m=parts(DB.now()).min;return cfg().sessions.some(x=>m>=toMin(x.from)-30&&m<=toMin(x.to)+30)},
+  live:x=>DB.real()-x.last<(x.ev?x.ev*2000+15000:300000),
+  of(cid){const L=DB.list('tablets').filter(x=>x.cid===cid),V=L.filter(this.live),last=L.length?Math.max(...L.map(x=>x.last||0)):0;
+    // نداء لم يصل خلال 20 ثانية: لا ننتظر الإشارة
+    const lost=S.active().some(c=>c.cid===cid&&c.status==='sent'&&DB.now()-c.ts>20000);
+    return {last,st:!L.length?'none':!DB.online()?'me':!V.length?'off':V.every(x=>x.on===false)?'mute':lost?'off':'ok'}},
+  dot(cid){const t=this.T[this.of(cid).st];return `<i class="ldot" style="background:${t[1]}" title="${t[0]}" aria-label="${t[0]}">${t[2]}</i>`},
+  /* سطر يشرح النقطة: للقسم المختار، ولكل قسم فيه مشكلة وقت الدوام */
+  line(){const o=this.open();return classes().map(c=>({c,...this.of(c.id)})).filter(x=>UI.fcls===x.c.id||o&&(x.st==='off'||x.st==='mute')).map(x=>{const B={ok:['#DDF7EC','#0E7048'],mute:['#FFF1C2','#6B4E00'],off:['#FFE3E4','#A3262D']}[x.st]||['var(--bg)','var(--mu)'];
+    return `<span class="note sm" style="padding:4px 12px;background:${B[0]};color:${B[1]}">${esc(x.c.name)}: ${x.st==='none'||x.st==='me'?'':'التاب '}${this.T[x.st][0]}${x.st==='off'?' · آخر نشاط '+ltr(hm(x.last)):x.st==='mute'?': اضغطوا «ابدأ»':''}</span>`}).join('')}
+};
 const Alerts={
   list(){const o=[],i=S.idx(),ov=S.over(i),d=today(),t=DB.real();
-    const us=S.used(),mn=parts(DB.now()).min,ss=cfg().sessions,open=ss.some(x=>mn>=toMin(x.from)-30&&mn<=toMin(x.to)+30),LL=S.used(1)&&ov>cfg().grace?S.left(i).filter(s=>!S.callOf(s.id)):[];
+    const us=S.used(),open=Link.open(),LL=S.used(1)&&ov>cfg().grace?S.left(i).filter(s=>!S.callOf(s.id)):[];
     const wm=s=>`السلام عليكم ${s.parent}، المرجو الاتصال بـ ${cfg().name} في أقرب وقت بخصوص ${s.first}. شكرًا.`;
     DB.list('reports').filter(r=>!r.done&&Rep.kid(r)).sort((a,b)=>b.at-a.at).forEach(r=>{const s=Rep.kid(r);o.push({id:'reports~'+r.id,t:`${fullName(s)}: ${Rep.KIND[r.kind]||'بلاغ'}`,n:`${cls(s.cid).name} · ${r.by} · ${r.date===d?'':fdate(r.date)+' '}${hm(r.at)}`,s,msg:wm(s)})});
     S.active().filter(c=>S.lost(c)).forEach(c=>{const s=DB.get('students',c.sid);o.push({id:`${c.id}_lost_${c.ts}`,t:`${fullName(s)} غير موجود في القسم`,n:`نودي عليه ${hm(c.at)}، و${cls(s.cid).name} يقول إنه ليس عنده. ابحث عنه الآن`,s})});
     if(LL.length>3)o.push({id:`${d}_${i}_late_all`,t:`${nKids(LL.length)} لم يُستلموا بعد`,n:'سجّل تسليمهم أو أغلق الدوام من شاشة النداء',go:'call'});
     else LL.forEach(s=>o.push({id:`${d}_${i}_late_${s.id}`,t:`${fullName(s)} لم يُستلم بعد`,n:`${cls(s.cid).name} · ينتظر منذ ${ov} د · الولي: ${s.parent}`,s}));
     const rs=S.rest();if(rs.length)o.push({id:`${d}_rest_${rs.length}`,t:`${nKids(rs.length)} من الصباح لم يُسجَّل تسليمهم`,n:rs.slice(0,4).map(fullName).join('، '),go:'call'});
-    if(us&&open)DB.list('tablets').forEach(x=>{const live=t-x.last<=300000;
-      if(!live)o.push({id:`${d}_tab_${x.id}`,t:`تاب ${cls(x.cid).name} غير متصل`,n:`آخر نشاط ${hm(x.last)}. النداءات قد لا تصل إلى هذا القسم`});
-      else if(x.on===false)o.push({id:`${d}_${i}_on_${x.id}`,t:`تاب ${cls(x.cid).name} بدون صوت`,n:'التطبيق مفتوح، لكن لم يضغط أحد «ابدأ». النداء لن يُسمع في القسم'})});
+    // رقم التنبيه فيه وقت الانقطاع: بعد «تم» يعود التنبيه إذا انقطع التاب مرة أخرى
+    if(us&&open)classes().forEach(c=>{const x=Link.of(c.id);
+      if(x.st==='off')o.push({id:`${d}_tab_${c.id}_${x.last}`,t:`تاب ${c.name} غير متصل`,n:`آخر نشاط ${hm(x.last)}. النداءات قد لا تصل إلى هذا القسم`});
+      else if(x.st==='mute')o.push({id:`${d}_${i}_on_${c.id}`,t:`تاب ${c.name} بدون صوت`,n:'التطبيق مفتوح، لكن لم يضغط أحد «ابدأ». النداء لن يُسمع في القسم'})});
     const m=d.slice(0,7),c={};DB.list('logs').forEach(l=>{if(l.type==='exit'&&l.late&&l.date.startsWith(m))c[l.sid]=(c[l.sid]||0)+(l.kind==='undo'?-1:1)});
     Object.entries(c).forEach(([sid,n])=>{const s=DB.get('students',sid);if(n>=3&&s&&!s.archived)o.push({id:`${m}_rep_${sid}`,t:`تأخر استلام ${fullName(s)} ${n} مرات هذا الشهر`,n:`الولي: ${s.parent}`,s})});
     // قسم لم يرسل الغياب بعد الأجل. فقط إذا اشتغل تابه اليوم، حتى لا ننبه في العطل
@@ -890,7 +907,7 @@ const waTo=(ph,t)=>`https://wa.me/${waNum(ph)}?text=`+encodeURIComponent(t),fill
 const waLink=(s,t)=>waTo(s.phone,t||fill(cfg().waLate,{'الولي':s.parent,'الطفل':s.first,'الروضة':cfg().name}));
 const contact=(s,msg)=>`<a class="mini" style="background:var(--v);color:#fff" href="tel:${esc(s.phone)}" aria-label="اتصال بولي ${esc(s.first)}">${ic('tel')}</a><a class="mini" style="background:#25B565;color:#10301C" target="_blank" rel="noopener" href="${esc(waLink(s,msg))}">واتساب</a>`;
 const has=(s,q)=>!q||[fullName(s),s.fr,s.num,s.ext,s.parent,s.phone].join(' ').toLowerCase().includes(q);
-const pills=()=>`<button class="pill ${UI.fcls==='all'?'on':''}" data-a="fcls" data-i="all">الكل</button>`+classes().map(c=>`<button class="pill ${UI.fcls===c.id?'on':''}" style="--c:${esc(c.color)}" data-a="fcls" data-i="${c.id}">${esc(c.name)}</button>`).join('');
+const pills=dot=>`<button class="pill ${UI.fcls==='all'?'on':''}" data-a="fcls" data-i="all">الكل</button>`+classes().map(c=>`<button class="pill ${UI.fcls===c.id?'on':''}" style="--c:${esc(c.color)}" data-a="fcls" data-i="${c.id}">${dot?Link.dot(c.id):''}${esc(c.name)}</button>`).join('');
 
 const PG={};
 PG.soon={html:()=>`<div class="page" style="align-items:center;justify-content:center;text-align:center">${ic('lock')}<h2>هذا القسم في المرحلة 2</h2><div class="mu">نبنيه بعد أن يستقر النداء والتلاميذ والأقسام.</div></div>`};
@@ -903,7 +920,7 @@ PG.call={
   draw(){
     const i=S.idx(),ov=S.over(i),ph=S.phase(),act=S.active(),all=S.students().filter(s=>S.inShift(s,i)),left=S.left(i),q=latin(UI.q).trim().toLowerCase();
     const AL=Ab.list(),seg=`<button class="pill ${UI.mv?'':'on'}" data-a="mv" data-i="0">الأطفال</button><button class="pill ${UI.mv?'on':''}" data-a="mv" data-i="1">النداءات (${act.length})</button>`;put('#sg1',seg);put('#sg2',seg);
-    put('#ch',`<span class="tag" style="--c:${ph.bg}">${ph.label}${ltr(ph.t)}</span>${duty()?` <span class="tag" style="background:var(--y);color:var(--tx)">يعمل الآن: ${esc(duty().name)}</span>`:''}`);put('#pc',`الحاضرون: <b style="color:var(--tx)">${all.filter(s=>!S.out(s,i)).length}</b> ${((L,w)=>L.length&&duty()?`· الغائبون: <b style="color:var(--tx)">${L.filter(x=>x.st==='absent'||x.st==='just').length}</b>`:L.length?`<button class="btn ${w?'y':'s'}" data-a="ablist">الغائبون: ${L.filter(x=>x.st==='absent'||x.st==='just').length}${w?` · لم يُخبر: ${w}`:''}</button>`:'')(AL,cfg().absWa?Ab.wait(AL).length:0)}`);put('#fp',pills());
+    put('#ch',`<span class="tag" style="--c:${ph.bg}">${ph.label}${ltr(ph.t)}</span>${duty()?` <span class="tag" style="background:var(--y);color:var(--tx)">يعمل الآن: ${esc(duty().name)}</span>`:''}`);put('#pc',`الحاضرون: <b style="color:var(--tx)">${all.filter(s=>!S.out(s,i)).length}</b> ${((L,w)=>L.length&&duty()?`· الغائبون: <b style="color:var(--tx)">${L.filter(x=>x.st==='absent'||x.st==='just').length}</b>`:L.length?`<button class="btn ${w?'y':'s'}" data-a="ablist">الغائبون: ${L.filter(x=>x.st==='absent'||x.st==='just').length}${w?` · لم يُخبر: ${w}`:''}</button>`:'')(AL,cfg().absWa?Ab.wait(AL).length:0)}`);put('#fp',pills(1)+(l=>l&&`<div class="row wrap" style="flex-basis:100%;gap:6px">${l}</div>`)(Link.line()));
     const closed=S.closed(i);$('#gr').classList.toggle('w',ov>=0);
     put('#eb0',(r=>r.length?`<div class="row wrap" style="background:#FFE3E4;border:3px solid #E5484D;border-radius:16px;padding:8px 14px"><b class="sp" style="color:#A3262D">من الدوام الصباحي، لم يُسجَّل تسليمهم (${r.length}): ${esc(r.slice(0,3).map(s=>s.first).join('، '))}${r.length>3?'...':''}</b><button class="btn r" data-a="rest">مراجعة</button></div>`:'')(S.rest()));
     put('#eb',ov>=0&&!closed&&all.length?`<div class="row wrap" style="background:#FFF4E5;border:3px solid #FFB86B;border-radius:16px;padding:8px 14px"><b class="sp" style="color:#8A3F08">انتهى ${esc(sessName(i))} ${ltr(cfg().sessions[i].to)} · لم يُستلموا بعد: ${left.length}</b>${left.length?duty()?'':`<button class="btn n" data-a="bulk">سُلِّموا جميعًا بدون نداء</button>`:`<button class="btn" data-a="close">إغلاق ${esc(sessName(i))}</button>`}</div>`:'');
@@ -1062,10 +1079,10 @@ const COL=['#E5484D','#1F7FD6','#13915F','#9A4FD0','#C2571A','#C2338B','#0F8592'
 PG.classes={
   html:()=>`<div class="page"><div class="row wrap"><h1>الأقسام والأساتذة</h1><span class="tag" style="background:var(--vl);color:var(--vd);font-size:15px">السنة الدراسية ${ltr(cfg().year)}</span></div><div class="cgrid" id="cg"></div>
    <section class="card col" style="margin-bottom:50px"><div class="row"><h2 class="sp">الأساتذة</h2><button class="btn" data-a="edte" data-i="">+ أستاذ(ة)</button></div><div id="tl"></div><p class="xs mu">يدخل الأستاذ(ة) بهاتفه ورمز من 4 أرقام يضعه المدير. التاب لا يحتاج دخولًا.</p></section></div>`,
-  draw(){const T=DB.list('staff').filter(t=>!t.archived&&Staff.log(t)),now=DB.real();
-    put('#cg',classes().map(c=>{const te=T.filter(t=>t.cids.includes(c.id)),tb=DB.list('tablets').filter(x=>x.cid===c.id),lv=tb.filter(x=>now-x.last<300000),on=lv.length>0,mute=on&&lv.every(x=>x.on===false);
+  draw(){const T=DB.list('staff').filter(t=>!t.archived&&Staff.log(t));
+    put('#cg',classes().map(c=>{const te=T.filter(t=>t.cids.includes(c.id)),tb=DB.list('tablets').filter(x=>x.cid===c.id),ls=Link.of(c.id).st,mute=ls==='mute',on=ls==='ok',me=ls==='me';
       return `<div class="cc" style="--c:${esc(c.color)}"><div class="h"><span style="font-size:22px">${esc(c.name)}</span><span>${nKids(S.students().filter(s=>s.cid===c.id).length)}</span></div><div class="col" style="padding:14px 16px;gap:10px"><div class="row">${te.length?te.map(t=>av(t,38)).join(''):''}<b>${te.map(t=>esc(t.name)+(a=>a?` <span class="xs" style="color:#A3262D">غائب(ة) اليوم · ${a.sub?'يعوضه(ا) '+esc(DB.get('staff',a.sub)?.name||'؟'):'بدون تعويض'}</span>`:'')(Sal.away(t.id))).join('، ')||'<span class="mu">بدون أستاذ(ة)</span>'}</b></div>
-       <div class="note" style="background:${mute?'#FFF1C2':on?'#DDF7EC':'#FFE3E4'};color:${mute?'#6B4E00':on?'#0E7048':'#A3262D'}">${tb.length?(mute?'التاب مفتوح بدون صوت: اضغطوا «ابدأ»':on?'التاب متصل':'التاب غير متصل')+' · آخر نشاط '+ltr(hm(Math.max(...tb.map(x=>x.last)))):'لا يوجد تاب مربوط'}</div>
+       <div class="note" style="background:${mute||me?'#FFF1C2':on?'#DDF7EC':'#FFE3E4'};color:${mute||me?'#6B4E00':on?'#0E7048':'#A3262D'}">${tb.length?Link.dot(c.id)+' '+(mute?'التاب مفتوح بدون صوت: اضغطوا «ابدأ»':on?'التاب متصل':me?'لا نعرف حالة التاب: هذا الجهاز بدون إنترنت':'التاب غير متصل')+' · آخر نشاط '+ltr(hm(Math.max(...tb.map(x=>x.last)))):'لا يوجد تاب مربوط'}</div>
        <div class="sm b">${(x=>x?`<span style="color:var(--grd)">الغياب: أُرسل ${ltr(hm(x.at))} · ${x.abs?ltr(x.abs)+' غائب':'لا أحد غائب'}</span>`:'<span class="mu">الغياب: لم يُرسل في هذا الدوام</span>')(S.sent(c.id))}</div>
        <div class="row wrap"><button class="btn s sp" data-a="edcl" data-i="${c.id}">تعديل</button><button class="btn y sp" data-a="pair" data-i="${c.id}">ربط تاب</button>${tb.length?`<button class="btn p" data-a="unpair" data-i="${c.id}">فك الربط</button>`:''}</div></div></div>`}).join('')+`<button style="border:4px dashed var(--vb);background:#FAF8FF;border-radius:24px;min-height:180px;color:var(--vd);font-size:18px;font-weight:800" data-a="edcl" data-i="">+ قسم جديد</button>`);
     put('#tl',T.map(t=>`<div class="tr t5" style="grid-template-columns:1.2fr 1.1fr 1.6fr 90px"><b>${esc(t.name)}</b><span class="mu">${ltr(showPhone(t.phone))}</span><span class="row wrap" style="gap:4px">${t.cids.map(i=>tag(cls(i))).join('')||'<span class="mu">بدون قسم</span>'}</span><button class="btn s" data-a="edte" data-i="${t.id}">تعديل</button></div>`).join('')||'<div class="mu">لم يُضف أي أستاذ(ة) بعد.</div>')},
@@ -1680,7 +1697,9 @@ const Tab={
   async lock(){try{this.wake=await navigator.wakeLock?.request('screen')}catch(e){}},
   pend(){return S.active().filter(c=>c.cid===this.id()&&c.status!=='down'&&!S.lost(c)&&!Away.wait(c))},
   tick(){ // الرنين والتأكيد بأن النداء ظهر على الشاشة
-    if((DEV.d.role==='tablet'||DEV.d.home)&&!this.preview&&(Date.now()-this.beat>120000||this.bon!==this.started)&&DB.online()&&DB.get('tablets',DEV.d.id)){this.beat=Date.now();this.bon=this.started;if(Cloud.on)FB.updateDoc(Cloud.ref('tablets',DEV.d.id),{last:DB.real(),on:this.started}).catch(()=>{});else DB.set('tablets',DEV.d.id,{last:Date.now(),on:this.started})}
+    const net=DB.online();if(net&&!this.net&&Date.now()-this.beat>10000)this.beat=0;this.net=net; // عاد الإنترنت: نخبر الإدارة فورًا
+    const ev=Link.open()?60:120;
+    if((DEV.d.role==='tablet'||DEV.d.home)&&!this.preview&&(Date.now()-this.beat>ev*1000||this.bon!==this.started)&&DB.online()&&DB.get('tablets',DEV.d.id)){this.beat=Date.now();this.bon=this.started;if(Cloud.on)FB.updateDoc(Cloud.ref('tablets',DEV.d.id),{last:DB.real(),on:this.started,ev}).catch(()=>{});else DB.set('tablets',DEV.d.id,{last:Date.now(),on:this.started,ev})}
     if(!this.started)return;if(AC&&AC.state!=='running')audio();let r=false;const n=Date.now();
     this.pend().forEach(c=>{const k=c.id+c.ts+'_'+(Away.call(c)?.ask||'');if(!this.rung[k]||n-this.rung[k]>=cfg().ring*1000){this.rung[k]=n;r=true}if(!document.hidden)Call.seen(c.id)});
     if(r)ringBell()},
