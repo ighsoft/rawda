@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// قواعد حماية تطبيق الروضة — IGH-SOFT — r1-02
+// قواعد حماية تطبيق الروضة — IGH-SOFT — r1-18
 // كل روضة معزولة تحت schools/{رمزها}، وكل ما لم يُذكر هنا ممنوع.
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -68,6 +68,38 @@ service cloud.firestore {
       match /attendance/{id} {
         allow read, create, update: if member() && active();
         allow delete: if admin() && active();
+      }
+
+      // ——— من القسم إلى الإدارة ———
+      function has(k) { return request.resource.data.keys().hasOnly(k); }
+      function from() {
+        let d = request.resource.data;
+        return d.sid is string && d.sid.size() <= 60 && d.cid is string && d.cid.size() <= 60
+          && d.date is string && d.date.size() == 10 && d.at is number && d.by is string && d.by.size() <= 80;
+      }
+      // أين الطفل الآن: رحاض، ساحة، نائم...
+      match /away/{id} {
+        allow read: if member() && active();
+        allow create, update: if member() && active() && from()
+          && has(['id', 'sid', 'cid', 'date', 'sess', 'why', 'at', 't1', 'ask', 'c', 'on', 'by'])
+          && request.resource.data.why in ['wc', 'pack', 'yard', 'sleep', 'off'];
+        allow delete: if admin() && active();
+      }
+      // بلاغ عاجل: القسم يرسله ولا يغيّره بعد ذلك
+      match /reports/{id} {
+        allow read: if member() && active();
+        allow create: if member() && active() && from()
+          && has(['id', 'sid', 'cid', 'date', 'kind', 'at', 'by'])
+          && request.resource.data.kind in ['sick', 'hurt', 'dress', 'cry'];
+        allow update, delete: if admin() && active();
+      }
+      // ملاحظات الأستاذ(ة): يقرؤها المدير وحده
+      match /notes/{id} {
+        allow create: if member() && active() && from()
+          && has(['id', 'sid', 'cid', 'date', 'kind', 'text', 'at', 'by'])
+          && request.resource.data.kind in ['act', 'eat', 'sleep', 'oth']
+          && request.resource.data.text is string && request.resource.data.text.size() <= 300;
+        allow read, update, delete: if admin() && active();
       }
 
       // ——— التربوي ———
