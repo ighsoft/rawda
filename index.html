@@ -195,7 +195,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 <script>
 'use strict';
 /* ═══════════ 1) أدوات عامة ═══════════ */
-const BUILD='r1-21';
+const BUILD='r1-22';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -370,7 +370,7 @@ const Cloud={
   daily(){const d=today(),m=d.slice(0,7);this.day=d;
     ['calls','attendance','days','waiting'].forEach(c=>{DB.data[c]={};this.raw[c]={};this.pend[c]={};this.listen(c,FB.query(this.col(c),FB.where('date','==',d)))});
     ['away','reports','notes'].forEach(c=>{DB.data[c]={};this.raw[c]={};this.pend[c]={}});this.extra();
-    if(this.role==='admin'){this.listen('alertsDone',FB.query(this.col('alertsDone'),FB.where('m','==',m)));this.logs(m+'-01');this.pays(m+'-01')}},
+    if(this.role==='admin'){this.listen('alertsDone',FB.query(this.col('alertsDone'),FB.where('m','>=',mAdd(m,-1))));this.logs(m+'-01');this.pays(m+'-01')}},
   /* بلاغات القسم وملاحظاته ومكان الطفل: تحتاج قواعد r1-18. nor=true: لم تُنشر بعد، فتختفي أزرارها ويعمل الباقي كما هو */
   nor:null,norAt:0,feat(){return !this.on||this.nor===false},
   extra(){const A=this.role==='admin',d=this.day,q=(c,op,v)=>this.listen(c,FB.query(this.col(c),FB.where('date',op,v)));q('away','==',d);
@@ -424,6 +424,12 @@ const DEF={name:'الروضة',phone:'',address:'',year:'2026/2027',autolock:2,
   waPay:'السلام عليكم {الولي}، نذكّركم بمستحقات {الروضة}:\n{التفاصيل}\nالمجموع: {المبلغ}\nشكرًا لكم.',
   waBook:'السلام عليكم {الولي}، المرجو إحضار نسخة من دفتر تلقيح {الطفل} إلى {الروضة} لإتمام ملفه. شكرًا.',
   waVac:'السلام عليكم {الولي}، حان موعد تلقيح {الطفل} ({التلقيح}) يوم {التاريخ} حسب السن. المرجو مراجعة الدفتر الصحي أو المركز الصحي، ثم إخبار {الروضة}. شكرًا.',
+  /* الغياب: absN أيام متتالية، lateN تأخرات في الشهر، absWa = نقترح إخبار الولي في نفس اليوم */
+  absWa:true,absN:3,lateN:4,
+  waAbs:'السلام عليكم {الولي}، نخبركم بغياب {الطفل} اليوم {التاريخ} عن {الروضة}. المرجو إخبارنا بالسبب. نتمنى أن يكون خيرًا.',
+  waCame:'السلام عليكم {الولي}، نطمئنكم: سُجّل حضور {الطفل} في {الروضة}. شكرًا.',
+  waLong:'السلام عليكم {الولي}، لاحظنا غياب {الطفل} عن {الروضة} لمدة {المدة} متتالية. نتمنى أن يكون السبب خيرًا، والمرجو الاتصال بنا.',
+  waOften:'السلام عليكم {الولي}، سُجّل تأخر {الطفل} عن وقت الدخول {العدد} هذا الشهر. الدوام يبدأ على الساعة {الساعة}. نشكركم على تعاونكم.',
   waLate:'السلام عليكم {الولي}، انتهى الدوام و{الطفل} ينتظركم في {الروضة}. المرجو الحضور لاستلامه. شكرًا.'};
 const sessName=i=>cfg().sessions.length<2?'الدوام':(i?'الدوام المسائي':'الدوام الصباحي');
 const two=()=>cfg().sessions.length>1;
@@ -661,7 +667,7 @@ const Dlg={
   sib(ids,to,kind){const n=ids.map(i=>DB.get('students',DB.get('calls',i).sid).first).join(' و');
     this.open(`<h2>تسليم ${esc(n)} أيضًا؟</h2><div class="mu">لنفس الشخص: <b>${esc(to)}</b></div><div class="row"><button class="btn g big sp" data-a="givesib" data-i="${ids.join(',')}" data-k="${kind}" data-t="${esc(to)}">نعم، سُلِّموا معًا</button><button class="btn n big" data-a="dclose">لا</button></div>`)},
   absent(sid){const s=DB.get('students',sid);
-    this.open(`<h2>${esc(fullName(s))} — مسجل غائبًا</h2><button class="btn y big" data-a="arrive" data-i="${sid}">وصل الآن (يُسجَّل متأخرًا مع الساعة)</button><b style="color:#155FA3">أو غياب مبرر (الولي أخبر الروضة):</b><div class="g2">${['مرض','سفر','موعد طبي','ظرف عائلي'].map(r=>`<button class="btn" style="background:#E1F0FF;color:#155FA3;box-shadow:0 4px 0 #B8D8F7" data-a="just" data-i="${sid}" data-t="${r}">${r}</button>`).join('')}</div>${this.cancel}`)},
+    this.open(`<h2>${esc(fullName(s))} — مسجل غائبًا</h2><button class="btn y big" data-a="arrive" data-i="${sid}">وصل الآن (يُسجَّل متأخرًا مع الساعة)</button><b style="color:#155FA3">أو غياب مبرر (الولي أخبر الروضة):</b><label class="row sm b">إلى غاية يوم<input class="inp" type="date" id="jto" style="max-width:190px" value="${today()}" min="${today()}" max="${addDays(today(),60)}"></label><span class="mu xs">إذا أخبركم الولي أنه يغيب عدة أيام، غيّر التاريخ قبل اختيار السبب، فلا تصله رسائل في هذه المدة.</span><div class="g2">${['مرض','سفر','موعد طبي','ظرف عائلي'].map(r=>`<button class="btn" style="background:#E1F0FF;color:#155FA3;box-shadow:0 4px 0 #B8D8F7" data-a="just" data-i="${sid}" data-t="${r}">${r}</button>`).join('')}</div>${this.cancel}`)},
   kid(sid){const s=DB.get('students',sid),out=S.out(s);
     this.open(`<div class="row">${av(s,52)}<div><h2>${esc(fullName(s))}</h2><span class="mu sm">${ltr(s.num)} · ${esc(cls(s.cid).name)}</span></div></div>
      ${s.health?.length||s.healthNote?`<div class="note" style="background:#FFE3E4;color:#A3262D">ملاحظة صحية: ${esc([...(s.health||[]),s.healthNote].filter(Boolean).join(' · '))}</div>`:''}
@@ -764,6 +770,72 @@ const Admin={
     put('#mt',`${esc(NAV.find(x=>x[0]===cur)?.[1])} · ${ltr(t.hm)}`);put('#mc',String(al));$('#mc')?.classList.toggle('hide',!al);
     if(!$('#main .lock'))PG[this.page]?.draw?.()}
 };
+/* ═══════════ الغياب: المتابعة وإخبار الأولياء ═══════════
+   وثيقة الغياب لا تُنشأ إلا لمن غاب أو تأخر، ووثيقة c_{قسم} تقول إن القسم أرسل غيابه في ذلك الدوام.
+   يوم لم يُسجَّل فيه شيء (عطلة، أو قسم لم يرسل) لا يُحسب حضورًا ولا غيابًا.
+   الأيام الماضية لا تتغير: تُقرأ مرة واحدة في اليوم وتبقى على الجهاز (أرقام وحالات بدون أسماء). */
+const nDays=n=>n===1?'يوم واحد':n===2?'يومان':n<11?n+' أيام':n+' يومًا',nTimes=n=>n===1?'مرة واحدة':n===2?'مرتين':n<11?n+' مرات':n+' مرة';
+const Ab={
+  N:31,h:null,busy:false,tryAt:0,ret:false,Q:[],i:0,sent:0,
+  index(L){const o={};L.forEach(a=>{const [d,i,...r]=a.id.split('_'),k=r.join('_');((o[k]=o[k]||{})[d]=o[k][d]||{})[i]=a.sent?'s':a.state});return o},
+  key:()=>'rawda_abs/'+DB.school,
+  async load(){if(!Cloud.on||Cloud.role!=='admin')return;const d=today();if(this.h?.day===d&&this.h.school===DB.school||this.busy)return;
+    try{const x=JSON.parse(LS.get(this.key()));if(x?.day===d&&x.o){this.h={...x,school:DB.school};return}}catch(e){}
+    if(!DB.online()||Date.now()-this.tryAt<60000)return;this.busy=true;this.tryAt=Date.now();const school=DB.school;
+    try{const r=await FB.getDocs(FB.query(Cloud.col('attendance'),FB.where('date','>=',addDays(d,-this.N)),FB.where('date','<',d)));
+      if(r.metadata.fromCache||school!==DB.school)return;const o=this.index(r.docs.map(x=>({...x.data(),id:x.id})));this.h={day:d,school,o};try{LS.set(this.key(),JSON.stringify({day:d,o}))}catch(e){}DB.subs.forEach(f=>f())}catch(e){}finally{this.busy=false}},
+  ready(){return !Cloud.on||this.h?.day===today()&&this.h.school===DB.school},
+  /* متى يصبح الغياب نهائيًا في هذا الدوام: من يصل قبله متأخر وليس غائبًا */
+  due:i=>toMin(cfg().sessions[i]?.from||'00:00')+(cfg().attDue||60),
+  final(i){return parts(DB.now()).min>=this.due(i)},
+  /* نسخة واحدة من البيانات لكل التلاميذ */
+  ctx(){const d=today(),T=DB.list('attendance').filter(a=>a.id?.startsWith(d)),H=Cloud.on?(this.ready()?this.h.o:{}):this.index(DB.list('attendance').filter(a=>a.id&&a.id.slice(0,10)<d&&a.id.slice(0,10)>=addDays(d,-this.N))),X={},U={},C={};
+    // من سُلِّم إلى أهله كان حاضرًا، ولو نُسي تسجيله
+    DB.list('logs').forEach(l=>{if(l.type!=='exit'||l.kind==='bulk')return;const k=l.sid+'_'+l.date+'_'+l.sess;l.kind==='undo'?U[k]=1:X[k]=1});
+    Object.keys(DB.data.alertsDone||{}).forEach(k=>{const m=/^(\d{4}-\d\d-\d\d)_str_(.+)$/.exec(k);if(m&&(C[m[2]]||'')<m[1])C[m[2]]=m[1]});
+    return {d,T:this.index(T),H,X,U,C}},
+  /* أيام التلميذ من الأقدم: p حاضر، l متأخر، a غائب، j مبرر. وexc: هل غياب اليوم مبرر بمدة أعطاها الولي */
+  days(s,c){const me=c.H[s.id]||{},cl=c.H['c_'+s.cid]||{},o=[],e=s.exc;let on=false;
+    for(const d of [...new Set([...Object.keys(me),...Object.keys(cl),c.d])].sort()){
+      if(e&&d>=e.from&&d<=e.to&&on!==null)on=true;else if(on)on=false;
+      const A=(d===c.d?c.T[s.id]:me)?.[d]||{},K_=(d===c.d?c.T['c_'+s.cid]:cl)?.[d]||{},st=[];
+      for(let i=0;i<cfg().sessions.length;i++){if(!S.inShift(s,i))continue;const k=s.id+'_'+d+'_'+i;let v=A[i]||(K_[i]?'in':'');if((!v||v==='absent')&&c.X[k]&&!c.U[k])v='in';if(v==='absent'&&d===c.d&&!this.final(i))v='';if(v)st.push(v)}
+      if(!st.length)continue;const x=st.includes('late')?'l':st.includes('in')?'p':st.includes('just')||on?'j':'a';if((x==='p'||x==='l')&&on)on=null;o.push({d,st:x})}
+    o.exc=on===true;return o},
+  streak(s,c){const L=this.days(s,c),o=[];for(let k=L.length-1;k>=0&&L[k].st==='a';k--)o.unshift(L[k].d);const t=c.C[s.id]||'';return {n:o.length,from:o[0],fresh:o.filter(d=>d>t).length,told:o.length&&t>=o[0]?t:''}},
+  /* حالة اليوم: آخر دوام سُجّل هو الذي يُحسب */
+  now(s){let st='',i=-1,wa=0,ok=0,just='';for(let k=0;k<cfg().sessions.length;k++){if(!S.inShift(s,k))continue;const a=S.att(s.id,k);if(a?.waAt)wa=Math.max(wa,a.waAt);if(a?.okAt)ok=Math.max(ok,a.okAt);if(a?.state==='just')just=a.reason||'مبرر';const v=a?.state||(S.sent(s.cid,k)?'in':'');if(v){st=v;i=k}}if(i>=0&&st==='absent'&&S.given(s.id,i))st='in';return {st,i,wa,ok,just}},
+  list(){const c=this.ctx();return S.students().map(s=>{const x=this.now(s);if(x.st!=='absent'&&x.st!=='just'&&!x.wa)return null;const L=this.days(s,c),k=this.streak(s,c);return {s,...x,exc:L.exc,n:k.n,just:x.just||(L.exc?s.exc.why:'')}}).filter(Boolean).sort((a,b)=>(cls(a.s.cid).order??99)-(cls(b.s.cid).order??99)||a.s.first.localeCompare(b.s.first,'ar'))},
+  wait(L=this.list(),all){return L.filter(x=>x.st==='absent'&&!x.just&&!x.wa&&(all||this.final(x.i)))},
+  names:L=>L.map(x=>x.s.first).join(' و'),
+  msg(L){return fill(cfg().waAbs,{'الولي':L[0].s.parent,'الطفل':this.names(L),'التاريخ':fdate(today()),'الدوام':sessName(L[0].i),'الروضة':cfg().name})},
+  alerts(o){const d=today(),m=d.slice(0,7),i=S.idx();if(cfg().absWa){const W=this.wait();if(W.length)o.push({id:`${d}_${i}_abs`,t:`${nKids(W.length)}: غياب اليوم لم يُخبر به الولي`,n:W.map(x=>fullName(x.s)).slice(0,4).join('، '),go:'abs'})}
+    if(!this.ready())return;const c=this.ctx();S.students().forEach(s=>{const L=this.days(s,c),k=this.streak(s,c),l=L.filter(x=>x.st==='l'&&x.d.startsWith(m)).length;
+      if(k.fresh>=cfg().absN)o.push({id:'strk~'+s.id,t:`غياب ${fullName(s)}: ${nDays(k.n)} على التوالي`,n:`${k.told?`استمر بعد التواصل يوم ${fdate(k.told)} · `:`منذ ${fdate(k.from)} · `}اتصل بالولي: ${s.parent}`,s,msg:fill(cfg().waLong,{'الولي':s.parent,'الطفل':s.first,'المدة':nDays(k.n),'الروضة':cfg().name})});
+      const q=Math.floor(l/cfg().lateN);if(q)o.push({id:`${m}_lat_${s.id}_${q}`,t:`تأخر ${fullName(s)} عن الدخول ${nTimes(l)} هذا الشهر`,n:`${cls(s.cid).name} · الولي: ${s.parent}`,s,msg:fill(cfg().waOften,{'الولي':s.parent,'الطفل':s.first,'العدد':nTimes(l),'الساعة':cfg().sessions[s.shift==='pm'&&two()?1:0].from,'الروضة':cfg().name})})})},
+  /* ——— لائحة اليوم ——— */
+  open(){this.ret=false;Dlg.open('<div class="row"><h2 class="sp">غياب اليوم</h2><button class="btn n" data-a="dclose">إغلاق</button></div><div id="abt" class="col"></div><div id="abl" class="col" style="gap:0;max-height:56vh;overflow:auto;padding:0 4px"></div>',{draw:()=>{
+      const L=this.list(),W=this.wait(L),E=this.wait(L,true),i=S.idx(),un=classes().filter(c=>!S.sent(c.id,i)&&S.students().some(s=>s.cid===c.id&&S.inShift(s,i)));
+      put('#abt',`${cfg().absWa&&W.length?`<button class="btn big" style="background:#25B565;color:#10301C;box-shadow:none" data-a="abgo">إخبار الأولياء بواتساب (${new Set(W.map(x=>x.s.phone)).size})</button>`:''}${cfg().absWa&&E.length>W.length?`<div class="note" style="background:#FFF1C2;color:#6B4E00">إخبار الأولياء يبدأ على الساعة ${ltr(p2(Math.floor(this.due(E.find(x=>!this.final(x.i)).i)/60))+':'+p2(this.due(E.find(x=>!this.final(x.i)).i)%60))}: قد يصل بعض الأطفال متأخرين.</div>`:''}${un.length?`<div class="mu sm">لم يرسل غيابه بعد: ${un.map(c=>esc(c.name)).join('، ')}</div>`:''}`);
+      put('#abl',L.map(x=>{const came=x.st==='in'||x.st==='late',[t,bg,fg]=came?['حضر بعد إخبار أهله','#DDF7EC','#0E7048']:x.just?['مبرر: '+x.just,'#E1F0FF','#155FA3']:x.wa?['أُخبر الولي '+hm(x.wa),'#EEE9FF','#5A3FE0']:['غائب','#FFE3E4','#A3262D'];
+        return `<div class="row wrap" style="border-top:2px solid var(--ln);padding:9px 0">${av(x.s,40)}<span class="sp" style="line-height:1.35;min-width:140px"><b>${esc(fullName(x.s))}</b><br><span class="mu xs">${esc(cls(x.s.cid).name)}${two()?' · '+esc(sessName(x.i)):''}${x.n>1?` · <b style="color:var(--re)">${nDays(x.n)} على التوالي</b>`:''}</span></span><span class="tag" style="background:${bg};color:${fg}">${esc(t)}</span>${came?(x.ok?'<span class="mu xs">أُرسل ✓</span>':`<button class="btn s" data-a="abcame" data-i="${x.s.id}">طمأنة الولي</button>`):`<button class="btn s" data-a="abrow" data-i="${x.s.id}">وصل أو مبرر</button>`}</div>`}).join('')||'<div class="mu b" style="text-align:center;padding:26px">لا أحد غائب الآن.</div>')}});$('#dlg .dlg').style.width='640px';Dlg.o.draw()},
+  /* بعد «وصل» أو «مبرر» نرجع إلى اللائحة إذا جئنا منها */
+  back(){const r=this.ret;Dlg.close();if(r)this.open()},
+  came(sid){const x=this.now(DB.get('students',sid)),s=DB.get('students',sid);if(!x.wa)return;open(waTo(s.phone,fill(cfg().waCame,{'الولي':s.parent,'الطفل':s.first,'الروضة':cfg().name})),'_blank','noopener');for(let k=0;k<cfg().sessions.length;k++)if(S.att(sid,k)?.waAt)DB.set('attendance',K(sid,k),{okAt:DB.now()});draw()},
+  /* ——— الطابور: رسالة واحدة لكل ولي عن كل أطفاله الغائبين. نعيد الحساب قبل كل رسالة: ربما وصل الطفل أو أخبره جهاز آخر ——— */
+  start(){this.Q=[...new Set(this.wait().map(x=>x.s.phone))];this.i=0;this.sent=0;this.show()},
+  group(){return this.wait().filter(x=>x.s.phone===this.Q[this.i])},
+  show(){while(this.i<this.Q.length&&!this.group().length)this.i++;const L=this.group();if(this.i>=this.Q.length){Dlg.open(`<h2>${this.sent?`انتهى الإخبار: ${ltr(this.sent)} ✓`:'لا أحد لإخباره الآن'}</h2><div class="row"><button class="btn sp" data-a="ablist">لائحة الغياب</button><button class="btn n" data-a="dclose">إغلاق</button></div>`);return}
+    Dlg.open(`<div class="row"><h2 class="sp">إخبار بالغياب</h2><b class="mu">${ltr((this.i+1)+' / '+this.Q.length)}</b></div><div><b style="font-size:20px">${esc(L[0].s.parent)}</b><br><span class="mu sm">${L.map(x=>esc(fullName(x.s)+' · '+cls(x.s.cid).name)).join('، ')}</span></div><div class="note" style="background:#E9F9EF;white-space:pre-wrap;line-height:1.7;max-height:34vh;overflow:auto" id="abm">${esc(this.msg(L))}</div><button class="btn big" style="background:#25B565;color:#10301C;box-shadow:none" data-a="absend">فتح واتساب</button><div class="mu sm">اضغط «إرسال» في واتساب ثم ارجع إلى هنا، تجد الولي التالي.</div><div class="row"><a class="btn s" style="text-decoration:none" href="tel:${esc(L[0].s.phone)}">${ic('tel')}اتصال</a><button class="btn n sp" data-a="abskip">تخطي</button><button class="btn n" data-a="dclose">إنهاء</button></div>`,{sticky:true})},
+  send(){const L=this.group();if(!L.length){UI.toast('تغيّرت حالة هذا الطفل، لم تُفتح الرسالة');return this.show()}open(waTo(L[0].s.phone,this.msg(L)),'_blank','noopener');L.forEach(x=>DB.set('attendance',K(x.s.id,x.i),{waAt:DB.now()}));op('إخبار بالغياب: '+L.map(x=>fullName(x.s)).join('، '));this.sent++;this.i++;this.show()},
+  /* في ملف التلميذ */
+  file(s){if(!this.ready())return '<span class="mu sm">جارٍ التحميل...</span>';const c=this.ctx(),L=this.days(s,c),n=k=>L.filter(x=>x.st===k).length,T={a:['غائب','#FFE3E4','#A3262D'],j:['مبرر','#E1F0FF','#155FA3'],l:['متأخر','#FFF1C2','#6B4E00']},O=L.filter(x=>T[x.st]).reverse();
+    return `<div class="row wrap sm b"><span>غياب: ${ltr(n('a'))}</span><span>غياب مبرر: ${ltr(n('j'))}</span><span>تأخر: ${ltr(n('l'))}</span></div>${O.length?`<div class="row wrap">${O.map(x=>`<span class="tag" style="background:${T[x.st][1]};color:${T[x.st][2]}">${ltr(fdate(x.d).slice(0,5))} ${T[x.st][0]}</span>`).join('')}</div>`:''}${c.C[s.id]?`<span class="mu sm">آخر تواصل مع الولي بخصوص الغياب: ${ltr(fdate(c.C[s.id]))}</span>`:''}`},
+  /* أيام خيالية: في التجربة فقط */
+  fake(){if(Cloud.on)return;const D=[];for(let d=addDays(today(),-1);D.length<10;d=addDays(d,-1))if(new Date(d+'T12:00:00Z').getUTCDay())D.push(d);const P=(d,i,k,v)=>DB.put('attendance',`${d}_${i}_${k}`,{id:`${d}_${i}_${k}`,date:d,at:Date.parse(d+'T08:20:00Z'),...v}),n=cfg().sessions.length,A_=(d,k,st)=>{for(let i=0;i<n;i++)P(d,i,k,{sid:k,state:st,reason:st==='just'?'سفر':''})};
+    D.forEach((d,q)=>{classes().forEach(c=>{for(let i=0;i<n;i++)P(d,i,'c_'+c.id,{cid:c.id,sent:true})});if(q<3)A_(d,'s6','absent');if(q<5)A_(d,'s9','just');if(q<4)P(d,0,'s2',{sid:'s2',state:'late'});if(q===6)A_(d,'s4','absent')});
+    const i=S.idx();classes().forEach(c=>DB.set('attendance',K('c_'+c.id,i),{cid:c.id,sent:true,at:DB.now(),by:'التجربة'}));['s1','s5','s6'].forEach(k=>DB.set('attendance',K(k,i),{sid:k,state:'absent',at:DB.now(),reason:''}));Dlg.close();Admin.go('call',true);UI.toast('أُضيفت أيام غياب خيالية. افتح «الغائبون» والتنبيهات')}
+};
 const Alerts={
   list(){const o=[],i=S.idx(),ov=S.over(i),d=today(),t=DB.real();
     const us=S.used(),mn=parts(DB.now()).min,ss=cfg().sessions,open=ss.some(x=>mn>=toMin(x.from)-30&&mn<=toMin(x.to)+30),LL=S.used(1)&&ov>cfg().grace?S.left(i).filter(s=>!S.callOf(s.id)):[];
@@ -780,6 +852,7 @@ const Alerts={
     Object.entries(c).forEach(([sid,n])=>{const s=DB.get('students',sid);if(n>=3&&s&&!s.archived)o.push({id:`${m}_rep_${sid}`,t:`تأخر استلام ${fullName(s)} ${n} مرات هذا الشهر`,n:`الولي: ${s.parent}`,s})});
     // قسم لم يرسل الغياب بعد الأجل. فقط إذا اشتغل تابه اليوم، حتى لا ننبه في العطل
     if(cfg().attDue&&ov<0&&parts(DB.now()).min>=toMin(cfg().sessions[i].from)+cfg().attDue)classes().forEach(c=>{if(!S.sent(c.id,i)&&S.students().some(s=>s.cid===c.id&&S.inShift(s,i))&&DB.list('tablets').some(x=>x.cid===c.id&&parts(x.last).date===parts(t).date))o.push({id:`${d}_${i}_att_${c.id}`,t:`${c.name} لم يرسل الغياب بعد`,n:'ذكّر الأستاذ(ة): من شاشة القسم ← تسجيل الغياب'})});
+    Ab.alerts(o);
     DB.list('notes').filter(r=>!r.done&&Rep.kid(r)).sort((a,b)=>b.at-a.at).forEach(r=>{const s=Rep.kid(r);o.push({id:'notes~'+r.id,t:`ملاحظة عن ${fullName(s)} · ${Rep.NOTE[r.kind]||''}`,n:`${r.text} — ${r.by}، ${fdate(r.date)}`,s,msg:wm(s)})});
     const hs=noHs();if(hs.length)o.push({id:`${m}_hs_${hs.length}`,t:`${nKids(hs.length)}: ملاحظة صحية لا يراها الأستاذ(ة)`,n:hs.slice(0,4).map(fullName).join('، '),go:'hs'});
     if(Cloud.on&&Cloud.nor)o.push({id:`${d}_rules`,t:'القواعد الجديدة لم تُنشر بعد في Firebase',n:'بلاغات الأقسام و«سيتأخر قليلًا» و«خارج القسم الآن» متوقفة حتى تُنشر. النداء يعمل كالعادة'});
@@ -788,7 +861,7 @@ const Alerts={
     const wl=+d.slice(8)>5?DB.list('staff').filter(x=>Sal.due(x).some(y=>y<m)):[];if(wl.length)o.push({id:`${m}_wages`,t:'أجور لم تُؤدَّ بعد من الأشهر الماضية',n:wl.map(x=>x.name).slice(0,4).join('، '),go:'staff'});
     if(Backup.due())o.push({id:`${d}_backup`,t:Backup.last()?'مر أسبوع بدون نسخة احتياطية':'لم تُنزَّل أي نسخة احتياطية بعد',n:'من الإعدادات ← النسخة الاحتياطية'});
     return o.filter(a=>!DB.get('alertsDone',a.id))},
-  open(){Dlg.open('<div class="row"><h2 class="sp">التنبيهات</h2><button class="btn n" data-a="dclose">إغلاق</button></div><div id="al" class="col"></div>',{draw:()=>put('#al',this.list().map(a=>`<div class="col" style="gap:8px;border-radius:16px;padding:10px 12px;background:#FFFBEB;border-right:6px solid #D98A00"><b>${esc(a.t)}</b><span class="mu sm">${esc(a.n)}</span><div class="row wrap">${a.s?contact(a.s,a.msg):''}${a.go?`<button class="btn" data-a="algo" data-i="${a.go}">${a.go==='call'?'فتح النداء':a.go==='hs'?'مراجعة':'فتح اللائحة'}</button>`:''}<button class="btn n" data-a="adone" data-i="${esc(a.id)}">تم</button></div></div>`).join('')||'<div class="b" style="text-align:center;padding:20px;color:var(--grd)">لا توجد تنبيهات. كل شيء على ما يرام ✓</div>')});Dlg.o.draw()}
+  open(){Dlg.open('<div class="row"><h2 class="sp">التنبيهات</h2><button class="btn n" data-a="dclose">إغلاق</button></div><div id="al" class="col"></div>',{draw:()=>put('#al',this.list().map(a=>`<div class="col" style="gap:8px;border-radius:16px;padding:10px 12px;background:#FFFBEB;border-right:6px solid #D98A00"><b>${esc(a.t)}</b><span class="mu sm">${esc(a.n)}</span><div class="row wrap">${a.s?contact(a.s,a.msg):''}${a.go?`<button class="btn" data-a="algo" data-i="${a.go}">${a.go==='call'?'فتح النداء':a.go==='hs'?'مراجعة':a.go==='abs'?'لائحة الغياب':'فتح اللائحة'}</button>`:''}<button class="btn n" data-a="adone" data-i="${esc(a.id)}">تم</button></div></div>`).join('')||'<div class="b" style="text-align:center;padding:20px;color:var(--grd)">لا توجد تنبيهات. كل شيء على ما يرام ✓</div>')});Dlg.o.draw()}
 };
 const waTo=(ph,t)=>`https://wa.me/${waNum(ph)}?text=`+encodeURIComponent(t),fill=(t,o)=>t.replace(/\{([^{}]+)\}/g,(m,k)=>o[k]??m);
 const waLink=(s,t)=>waTo(s.phone,t||fill(cfg().waLate,{'الولي':s.parent,'الطفل':s.first,'الروضة':cfg().name}));
@@ -806,8 +879,8 @@ PG.call={
    <aside class="calls"><div class="seg row" id="sg2"></div><div class="zone clist" data-zone="calls" id="cl"></div><div class="mu xs dhint" style="text-align:center">اضغط على النداء، أو اسحبه إلى أحد المربعين عند التسليم</div><div class="drops"><div class="zone" data-zone="fam" style="border-color:#9BE3C3;background:#F4FBF7"><b style="color:var(--grd);font-size:17px">تسلّمه أهله</b><span class="mu xs">شخص من المسموح لهم</span></div><div class="zone" data-zone="oth" style="border-color:#F5D27A;background:#FFFAEB"><b style="color:#7A5400;font-size:17px">شخص آخر</b><span class="mu xs">بطاقة الطفل أو ولي آخر</span></div></div></aside></div>`,
   draw(){
     const i=S.idx(),ov=S.over(i),ph=S.phase(),act=S.active(),all=S.students().filter(s=>S.inShift(s,i)),left=S.left(i),q=latin(UI.q).trim().toLowerCase();
-    const seg=`<button class="pill ${UI.mv?'':'on'}" data-a="mv" data-i="0">الأطفال</button><button class="pill ${UI.mv?'on':''}" data-a="mv" data-i="1">النداءات (${act.length})</button>`;put('#sg1',seg);put('#sg2',seg);
-    put('#ch',`<span class="tag" style="--c:${ph.bg}">${ph.label}${ltr(ph.t)}</span>`);put('#pc',`الحاضرون: <b style="color:var(--tx)">${all.filter(s=>!S.out(s,i)).length}</b>`);put('#fp',pills());
+    const AL=Ab.list(),seg=`<button class="pill ${UI.mv?'':'on'}" data-a="mv" data-i="0">الأطفال</button><button class="pill ${UI.mv?'on':''}" data-a="mv" data-i="1">النداءات (${act.length})</button>`;put('#sg1',seg);put('#sg2',seg);
+    put('#ch',`<span class="tag" style="--c:${ph.bg}">${ph.label}${ltr(ph.t)}</span>`);put('#pc',`الحاضرون: <b style="color:var(--tx)">${all.filter(s=>!S.out(s,i)).length}</b> ${((L,w)=>L.length?`<button class="btn ${w?'y':'s'}" data-a="ablist">الغائبون: ${L.filter(x=>x.st==='absent'||x.st==='just').length}${w?` · لم يُخبر: ${w}`:''}</button>`:'')(AL,cfg().absWa?Ab.wait(AL).length:0)}`);put('#fp',pills());
     const closed=S.closed(i);$('#gr').classList.toggle('w',ov>=0);
     put('#eb0',(r=>r.length?`<div class="row wrap" style="background:#FFE3E4;border:3px solid #E5484D;border-radius:16px;padding:8px 14px"><b class="sp" style="color:#A3262D">من الدوام الصباحي، لم يُسجَّل تسليمهم (${r.length}): ${esc(r.slice(0,3).map(s=>s.first).join('، '))}${r.length>3?'...':''}</b><button class="btn r" data-a="rest">مراجعة</button></div>`:'')(S.rest()));
     put('#eb',ov>=0&&!closed&&all.length?`<div class="row wrap" style="background:#FFF4E5;border:3px solid #FFB86B;border-radius:16px;padding:8px 14px"><b class="sp" style="color:#8A3F08">انتهى ${esc(sessName(i))} ${ltr(cfg().sessions[i].to)} · لم يُستلموا بعد: ${left.length}</b>${left.length?`<button class="btn n" data-a="bulk">سُلِّموا جميعًا بدون نداء</button>`:`<button class="btn" data-a="close">إغلاق ${esc(sessName(i))}</button>`}</div>`:'');
@@ -885,6 +958,7 @@ PG.student={
     <section class="card col" id="fcd"></section></div><div>
     <section class="card col"><h3>الولي</h3>${f('parent','اسم الولي *')}<div class="g2">${f('phone','هاتف واتساب *','dir="ltr" inputmode="tel"')}${f('phone2','هاتف ثانٍ (اختياري)','dir="ltr" inputmode="tel"')}</div></section>
     <section class="card col"><div class="row"><h3 class="sp">المسموح لهم باستلامه</h3><button class="btn s" data-a="addau">+ إضافة شخص</button></div><div id="fau" class="col" style="gap:8px"></div></section>
+    ${d.id?'<section class="card col"><h3>الغياب والتأخر <span class="mu xs">آخر 31 يومًا</span></h3><div id="fab" class="col" style="gap:8px"></div></section>':''}
     <section class="card col"><h3>الإخوة في الروضة</h3><div id="fsb"></div></section>
     <section class="card col ${two()&&(cfg().oneShift||cfg().lunch)?'':'hide'}"><h3>الدوام</h3><div class="row wrap" id="fsh"></div></section>
     <section class="card col"><h3>التسجيل والقسط</h3><div class="g3">${f('fee','القسط الشهري (DH)','dir="ltr" inputmode="decimal"')}${f('disc','تخفيض (DH)','dir="ltr" inputmode="decimal"')}${f('reg','تاريخ التسجيل','type="date"')}</div><div id="fsv" class="col" style="gap:8px"></div></section></div></div>
@@ -896,6 +970,7 @@ PG.student={
     put('#fsx',C(d.sex==='m','fs','sex:m','ولد')+C(d.sex==='f','fs','sex:f','بنت'));
     put('#fhl',['حساسية','توحد','ربو','سكري','أخرى'].map(h=>C(d.health.includes(h),'fh',h,h,'#C8323A')).join(''));
     {const e=$('[data-f=tnote]'),h=hTxt({health:d.health,healthNote:$('[data-f=healthNote]')?.value.trim()});put('#fhh',h&&e&&!e.value.trim()?'<b style="color:var(--re)">الأستاذ(ة) لا يرى هذه الملاحظة.</b>':'')}
+    if($('#fab'))put('#fab',Ab.file(DB.get('students',d.id)||d));
     put('#fsh',(cfg().oneShift?[['both','الدوامان'],['am','الصباح فقط'],['pm','المساء فقط']].map(x=>C((d.shift||'both')===x[0],'fs','shift:'+x[0],x[1])).join(''):'')+(cfg().lunch?C(!!d.lunch,'fl','',(d.lunch?'✓ ':'')+'يبقى للغداء','#9A6A00'):''));
     const old=d.id&&DB.get('billing',d.id),past=old&&old.fee!=null&&Fee.months({...DB.get('students',d.id)}).some(m=>m<today().slice(0,7));
     put('#fsv',`<b>الرسوم والخدمات</b>${Fee.svcs().map(x=>{const v=Form.sv0[x.id]??null,on=v===false?false:v===null?x.f==='y':true;return `<div class="row wrap">${C(on,'fsvc',x.id,(on?'✓ ':'')+x.name)}<span class="mu sm">${x.f==='y'?'كل سنة':'كل شهر'}</span>${on?`<input class="inp ltr" style="width:110px" inputmode="decimal" data-v="${x.id}" value="${esc(v===null?x.p:v)}" aria-label="مبلغ ${esc(x.name)}"><span class="mu sm">DH</span>`:''}</div>`}).join('')||'<span class="mu sm">أضف أنواع الرسوم من شاشة الأقساط.</span>'}
@@ -1351,8 +1426,9 @@ PG.settings={
    <section class="card col"><h3>الأجور</h3><div class="fld">غياب الموظف<div class="row wrap" id="s5"></div></div><div class="fld">قيمة اليوم<div class="row wrap" id="s6"></div></div><span class="mu xs">هذا هو الاختيار المقترح. يمكنك تغييره لكل غياب، وتعديل المبلغ عند الأداء.</span></section>
    <section class="card col"><h3>المصاريف</h3><button class="btn s" data-a="catset">أنواع المصاريف</button></section>
    <section class="card col"><h3>التلقيح</h3><button class="btn s" data-a="vacset">أعمار التلقيح</button>${f('vacBefore','التنبيه قبل بلوغ السن (يوم)','dir="ltr" inputmode="numeric" data-n="0-60"')}</section>
-   <section class="card col"><h3>رسائل واتساب</h3>${[['waLate','تأخر الاستلام','{الولي} {الطفل} {الروضة}'],['waPay','تذكير الأقساط','{الولي} {التفاصيل} {المبلغ} {الشهر} {الروضة}'],['waBook','طلب دفتر التلقيح','{الولي} {الطفل} {الروضة}'],['waVac','موعد التلقيح','{الولي} {الطفل} {التلقيح} {التاريخ} {الروضة}']].map(([k,t,h])=>`<details class="note" style="background:var(--bg)"><summary style="cursor:pointer;min-height:32px">${t}</summary><textarea class="inp" data-s="${k}" aria-label="${t}" style="height:130px;padding:10px 14px;resize:vertical;line-height:1.6;font-family:inherit">${esc(c[k])}</textarea><span class="mu xs">الخانات: ${h}</span></details>`).join('')}</section></div><div>
-   <section class="card col"><h3>الدوام</h3><div class="row wrap" id="s2"></div><div class="fld"><span id="s2t"></span><div class="row" dir="rtl">${tm(0,'from')}<span>إلى</span>${tm(0,'to')}</div></div><div class="fld" id="s2b">الدوام المسائي<div class="row">${tm(1,'from')}<span>إلى</span>${tm(1,'to')}</div></div><div class="row wrap" id="s3"></div>${f('grace','مهلة الاستلام بعد نهاية الدوام (دقيقة)','dir="ltr" inputmode="numeric" data-n="0-120"')}${f('attDue','تنبيه إذا لم يُرسل القسم الغياب بعد (دقيقة من بداية الدوام، 0 = بدون تنبيه)','dir="ltr" inputmode="numeric" data-n="0-240"')}</section>
+   <section class="card col"><h3>رسائل واتساب</h3>${[['waAbs','غياب اليوم','{الولي} {الطفل} {التاريخ} {الدوام} {الروضة}'],['waCame','حضر بعد الإخبار بغيابه','{الولي} {الطفل} {الروضة}'],['waLong','غياب متتالٍ','{الولي} {الطفل} {المدة} {الروضة}'],['waOften','تأخر متكرر عن الدخول','{الولي} {الطفل} {العدد} {الساعة} {الروضة}'],['waLate','تأخر الاستلام','{الولي} {الطفل} {الروضة}'],['waPay','تذكير الأقساط','{الولي} {التفاصيل} {المبلغ} {الشهر} {الروضة}'],['waBook','طلب دفتر التلقيح','{الولي} {الطفل} {الروضة}'],['waVac','موعد التلقيح','{الولي} {الطفل} {التلقيح} {التاريخ} {الروضة}']].map(([k,t,h])=>`<details class="note" style="background:var(--bg)"><summary style="cursor:pointer;min-height:32px">${t}</summary><textarea class="inp" data-s="${k}" aria-label="${t}" style="height:130px;padding:10px 14px;resize:vertical;line-height:1.6;font-family:inherit">${esc(c[k])}</textarea><span class="mu xs">الخانات: ${h}</span></details>`).join('')}</section></div><div>
+   <section class="card col"><h3>الدوام</h3><div class="row wrap" id="s2"></div><div class="fld"><span id="s2t"></span><div class="row" dir="rtl">${tm(0,'from')}<span>إلى</span>${tm(0,'to')}</div></div><div class="fld" id="s2b">الدوام المسائي<div class="row">${tm(1,'from')}<span>إلى</span>${tm(1,'to')}</div></div><div class="row wrap" id="s3"></div>${f('grace','مهلة الاستلام بعد نهاية الدوام (دقيقة)','dir="ltr" inputmode="numeric" data-n="0-120"')}${f('attDue','آخر أجل للغياب (دقيقة من بداية الدوام): بعده ننبهك إذا لم يُرسل قسم غيابه، ويبدأ إخبار الأولياء. 0 = بدون تنبيه، والإخبار بعد 60 دقيقة','dir="ltr" inputmode="numeric" data-n="0-240"')}</section>
+   <section class="card col"><h3>الغياب</h3><div class="fld">إخبار الولي بواتساب في نفس اليوم<div class="row wrap" id="s7"></div></div><div class="g2">${f('absN','تنبيه بعد غياب متتالٍ (أيام)','dir="ltr" inputmode="numeric" data-n="2-15"')}${f('lateN','تنبيه بعد تأخر في الشهر (مرات)','dir="ltr" inputmode="numeric" data-n="2-30"')}</div></section>
    <section class="card col"><h3>النداء</h3><div class="g2">${f('ring','تكرار الرنة (ثانية)','dir="ltr" inputmode="numeric" data-n="10-300"')}${f('red','اللون الأحمر بعد (ثانية)','dir="ltr" inputmode="numeric" data-n="20-600"')}</div>${f('slow','تذكير القسم بعد «سيتأخر قليلًا» (دقيقة)','dir="ltr" inputmode="numeric" data-n="1-15"')}<div class="fld">نداء الإخوة<div class="row wrap" id="s4"></div></div></section>
    <section class="card col"><h3>النسخة الاحتياطية</h3><div id="bk"></div><span class="mu xs">الملف فيه أسماء الأطفال وهواتف أهلهم وأجور الموظفين ومصاريف الروضة (بدون صور الفواتير): احفظه في مكان خاص (مفتاح USB مثلًا) ولا ترسله في مجموعات واتساب.</span></section>
    ${Cloud.on?`<section class="card col"><h3>البرنامج</h3><span class="mu sm">${ltr(DB.school)} · النسخة ${ltr(BUILD)}</span></section>`:`<section class="card col"><h3>النسخة التجريبية ${BUILD}</h3><span class="mu sm">تمسح كل ما على هذا الجهاز وتعيد الأسماء الخيالية ورمز المدير ${ltr('1234')}.</span><button class="btn p" data-a="reset">إعادة بيانات التجربة</button></section>`}</div></div></div>`},
@@ -1361,6 +1437,7 @@ PG.settings={
     put('#s1',[1,2,5].map(n=>C(c.autolock===n,'sv','autolock:'+n,n===1?'دقيقة':n===2?'دقيقتين':'5 دقائق')).join(''));
     put('#s2',C(!two(),'sess','1','دوام واحد')+C(two(),'sess','2','دوامان'));put('#s2t',two()?'الدوام الصباحي':'الدوام');$('#s2b').classList.toggle('hide',!two());
     put('#s3',two()?C(c.oneShift,'st','oneShift',(c.oneShift?'✓ ':'')+'حضور دوام واحد لبعض التلاميذ')+C(c.lunch,'st','lunch',(c.lunch?'✓ ':'')+'البقاء وقت الغداء'):'');
+    put('#s7',C(c.absWa,'st',c.absWa?'':'absWa','نعم')+C(!c.absWa,'st',c.absWa?'absWa':'','لا'));
     put('#s5',C(c.payCut,'st',c.payCut?'':'payCut','يُخصم من الأجرة')+C(!c.payCut,'st',c.payCut?'payCut':'','لا يُخصم'));put('#s6',C(c.dayDiv===26,'sv','dayDiv:26','الأجرة ÷ 26')+C(c.dayDiv===30,'sv','dayDiv:30','الأجرة ÷ 30'));
     put('#s4',C(c.sib==='ask','sv','sib:ask','بالسؤال')+C(c.sib==='auto','sv','sib:auto','تلقائي'))},
   field(e){const k=e.dataset.s;let v=latin(e.value).trim(),bad=false;
@@ -1622,13 +1699,13 @@ const A={
   fvb(i){Form.d.vac.book=!!i;Form.dirty=true;draw()},fvd(i){const d=Form.d.vac.d;d[i]=d[i]?'':today();Form.dirty=true;draw()},
   vbook(i){const s=DB.get('students',i);DB.set('students',i,{vac:{d:{},...(s.vac||{}),book:true}});op('استلام دفتر تلقيح: '+fullName(s));UI.toast('سُجّل دفتر '+fullName(s))},
   vdone(i){const [a,b]=i.split(':'),s=DB.get('students',a),v=cfg().vacs.find(x=>x.id===b);DB.set('students',a,{vac:{...(s.vac||{}),d:{...(s.vac?.d||{}),[b]:today()}}});op(`تلقيح ${fullName(s)}: ${v.name}`);UI.toast('سُجّل تلقيح '+fullName(s))},
-  algo(i){Dlg.close();if(i==='hs')return Admin.need(()=>Dlg.hs());Admin.go(i)},
+  algo(i){Dlg.close();if(i==='abs')return Ab.open();if(i==='hs')return Admin.need(()=>Dlg.hs());Admin.go(i)},
   attopen:()=>Tab.attOpen(),atttap:i=>Tab.attTap(i),attgo:()=>Tab.attSend(),attx(){Tab.dr=null;draw()},
   unact(){Dlg.confirm('تغيير المدرسة على هذا الجهاز','ستحتاج كلمة المرور لتفعيله من جديد.','متابعة',async()=>{if(Cloud.on)await Cloud.signOut();DB.school=null;DB.data={};DEV.save({school:null,kind:null,role:null,home:null});Login.over=false;Login.step='school';mount()})},
   role:i=>Login.role(i),phone:()=>Login.phone(),lback(){Pin.close();if(Login.over)return Login.step==='phone'?Login.tout():Login.go('phone');Login.go(DB.school?'role':'school')},tclass:i=>Login.enter({role:'teacher',tid:Login.t.id,name:Login.t.name,cid:i}),pin:i=>Pin.key(i),
   logout(){if(DEV.d.role==='admin'&&Form.dirty&&Admin.page==='student')return Admin.go('call');const h=DEV.d.home;if(h){Tab.dr=null;DEV.save({role:'tablet',cid:h.cid,name:h.name,tid:null,home:null});return mount()}DEV.save({role:null,cid:null,name:null,tid:null});Admin.page='call';Admin.unlocked=false;Tab.started=false;mount()},
   menu:()=>$('#side').classList.toggle('open'),nav:i=>Admin.go(i),leave(i){Form.dirty=false;Dlg.close();Admin.go(i,true)},
-  veilout(){Form.dirty=false;Admin.go('call',true)},alerts(){$('#side')?.classList.remove('open');Alerts.open()},adone(i){const [c,x]=i.split('~');if(x){const r=DB.get(c,x),s=DB.get('students',r.sid);DB.set(c,x,{done:true,doneAt:DB.now(),...(c==='reports'&&!r.seenAt?{seenAt:DB.now()}:{})});op(`${c==='notes'?'ملاحظة':'بلاغ'} من ${r.by}: ${s?fullName(s):''} · ${c==='notes'?Rep.NOTE[r.kind]:Rep.KIND[r.kind]} · تم`);return}DB.set('alertsDone',i,{at:DB.now()});op('تنبيه تم التعامل معه: '+i.split('_').slice(-2).join(' '));},
+  veilout(){Form.dirty=false;Admin.go('call',true)},alerts(){$('#side')?.classList.remove('open');Alerts.open()},adone(i){const [c,x]=i.split('~');if(c==='strk'){DB.set('alertsDone',today()+'_str_'+x,{at:DB.now()});op('تواصل بخصوص غياب '+fullName(DB.get('students',x)));return}const lt=/_lat_(.+)_\d+$/.exec(i);if(lt){DB.set('alertsDone',i,{at:DB.now()});op('تواصل بخصوص تأخر '+fullName(DB.get('students',lt[1])));return}if(x){const r=DB.get(c,x),s=DB.get('students',r.sid);DB.set(c,x,{done:true,doneAt:DB.now(),...(c==='reports'&&!r.seenAt?{seenAt:DB.now()}:{})});op(`${c==='notes'?'ملاحظة':'بلاغ'} من ${r.by}: ${s?fullName(s):''} · ${c==='notes'?Rep.NOTE[r.kind]:Rep.KIND[r.kind]} · تم`);return}DB.set('alertsDone',i,{at:DB.now()});op('تنبيه تم التعامل معه: '+i.split('_').slice(-2).join(' '));},
   dclose:()=>Dlg.close(),ovclose(i,e,t){if(e.target===t)Dlg.close()},unred(){(UI.ids||[]).forEach(i=>DB.set('reports',i,{seenAt:DB.now()}));UI.alert=UI.ids=null;draw()},
   fcls(i){UI.fcls=i;draw()},mv(i){UI.mv=+i;$('.callpg').className='callpg v'+i;draw()},
   call:i=>Call.start(i),callsib(i){const c=Call.make(i);if(UI.t&&c)UI.toast('تم النداء على '+DB.get('students',i).first+' أيضًا',{undo:[...(UI.t.undo||[]),c],sib:UI.t.sib})},
@@ -1650,9 +1727,11 @@ const A={
   tcopy(){Form.read();$('[data-f=tnote]').value=hTxt(Form.d).slice(0,80);Form.dirty=true;draw()},
   missq(i){const s=DB.get('students',DB.get('calls',i).sid);Dlg.open(`<h2>${esc(fullName(s))} غير موجود في القسم؟</h2><div class="mu">سيظهر للإدارة إنذار أحمر فورًا، ويُسجَّل غائبًا.</div><div class="row"><button class="btn r big sp" data-a="missgo" data-i="${i}">نعم، غير موجود</button><button class="btn n big" data-a="dclose">رجوع</button></div>`)},
   missgo(i){const c=DB.get('calls',i);Dlg.close();if(c&&c.status!=='given'){Away.back(c.sid,c.sess);DB.set('attendance',K(c.sid,c.sess),{sid:c.sid,cid:c.cid,state:'absent',at:DB.now(),reason:'',by:who()})}},
-  absdlg:i=>Dlg.absent(i),abs(i){const c=S.callOf(i);if(c&&c.status!=='down')Call.cancel(c.id);DB.set('attendance',K(i),{sid:i,state:'absent',at:DB.now()});op('تسجيل غياب: '+fullName(DB.get('students',i)));Dlg.close()},
-  arrive(i){Away.back(i);DB.set('attendance',K(i),{sid:i,state:'late',at:DB.now(),reason:''});op('وصول بعد غياب: '+fullName(DB.get('students',i)));Dlg.close()},
-  just(i,e,t){DB.set('attendance',K(i),{sid:i,state:'just',at:DB.now(),reason:t.dataset.t});op('غياب مبرر ('+t.dataset.t+'): '+fullName(DB.get('students',i)));Dlg.close()},
+  absdlg(i){Ab.ret=false;Dlg.absent(i)},abs(i){const c=S.callOf(i);if(c&&c.status!=='down')Call.cancel(c.id);DB.set('attendance',K(i),{sid:i,state:'absent',at:DB.now()});op('تسجيل غياب: '+fullName(DB.get('students',i)));Dlg.close()},
+  arrive(i){Away.back(i);DB.set('attendance',K(i),{sid:i,state:'late',at:DB.now(),reason:''});op('وصول بعد غياب: '+fullName(DB.get('students',i)));Ab.back()},
+  ablist:()=>Ab.open(),abgo:()=>Ab.start(),absend:()=>Ab.send(),abskip(){Ab.i++;Ab.show()},abcame:i=>Ab.came(i),abrow(i){Dlg.absent(i);Ab.ret=true},abfake:()=>Ab.fake(),
+  just(i,e,t){const to=$('#jto')?.value||today(),d=today();if(to<d||to>addDays(d,60))return UI.red('التاريخ غير صحيح: من اليوم إلى شهرين على الأكثر.');if(to>d&&Cloud.on&&Cloud.lapsed())return UI.red('انتهى الاشتراك: يمكن تبرير اليوم فقط.');
+    const x=Ab.now(DB.get('students',i)),k=x.st==='absent'&&x.i>=0?x.i:S.idx();DB.set('attendance',K(i,k),{sid:i,state:'just',at:DB.now(),reason:t.dataset.t});if(to>d)DB.set('students',i,{exc:{from:d,to,why:t.dataset.t}});op('غياب مبرر ('+t.dataset.t+')'+(to>d?' إلى '+fdate(to):'')+': '+fullName(DB.get('students',i)));Ab.back()},
   wait(i){const k=`${today()}_${S.idx()}_${i}`;if(DB.get('waiting',k)){DB.del('waiting',k);return}const s=DB.get('students',i);
     Dlg.open(`<h2>${esc(s.first)} في الانتظار</h2><label class="fld">من يحرسه الآن؟<input class="inp" id="wb" autofocus value="المدير"></label><div class="row"><button class="btn g sp" data-a="okcl">تأكيد</button>${Dlg.cancel}</div>`,{save(){const by=$('#wb').value.trim();if(!by)return;DB.set('waiting',k,{by,at:DB.now()});op(`نُقل ${fullName(s)} إلى الانتظار مع ${by}`);Dlg.close()}})},
   bulk(){const i=S.idx(),L=S.left(i);Dlg.confirm(`تسليم الباقين (${L.length}) بدون نداء؟`,'سيُسجَّل في سجل الخروج أن المدير سلّمهم دون تحديد المستلم.','تسجيل التسليم',()=>A.sessOut(L,i))},
@@ -1689,7 +1768,7 @@ const A={
   chpin(){Dlg.pin({len:4,guard:true,title:'الرمز الحالي',hint:'أدخل رمزك الحالي أولًا',done:async c=>{if(!await okPin(DB.get('secure','admin'),c))return 'رمز خاطئ';Dlg.confirm('تغيير رمز المدير','الرمز القديم سيتوقف فورًا.','متابعة',()=>Dlg.pin(newPin(()=>{Dlg.close();UI.toast('تم تغيير الرمز')})));return true}})},
   reset(){Dlg.confirm('إعادة بيانات التجربة','يُمسح كل ما أدخلته على هذا الجهاز.','مسح وإعادة',async()=>{LS.keys().filter(k=>k.startsWith(DB.pre())).forEach(k=>LS.del(k));DB.load();await seed();A.logout()})},
   begin:()=>Tab.begin(),tin:()=>Login.tin(),down:i=>Call.down(i),
-  demo(){$('#side').classList.remove('open');Dlg.open(`<h2>أدوات التجربة</h2><div class="mu sm">تختفي هذه النافذة في النسخة الحقيقية.</div><b>شاهد شاشة القسم من هنا:</b><div class="row wrap">${classes().map(c=>`<button class="btn" style="background:${esc(c.color)};box-shadow:0 4px 0 rgba(43,45,66,.25)" data-a="prev" data-i="${c.id}">تاب ${esc(c.name)}</button>`).join('')}</div><div class="mu xs">أو افتح هذا الملف في نافذة ثانية بإضافة ${ltr('?dev=tab')} إلى العنوان، واربطها كتاب حقيقي.</div><button class="btn s" data-a="finfake">املأ 5 أشهر سابقة بأرقام مالية خيالية</button><b>غيّر ساعة البرنامج:</b><div class="row wrap">${cfg().sessions.map((s,i)=>`<button class="btn s" data-a="tm" data-i="${toMin(s.to)-10}">${ltr('10')} د قبل نهاية ${esc(sessName(i))}</button><button class="btn s" data-a="tm" data-i="${toMin(s.to)+5}">بعد نهايته بـ 5 د</button><button class="btn s" data-a="tm" data-i="${toMin(s.to)+20}">بـ 20 د</button>`).join('')}<button class="btn n" data-a="tm" data-i="">الساعة الحقيقية</button></div><button class="btn n" data-a="dclose">إغلاق</button>`)},
+  demo(){$('#side').classList.remove('open');Dlg.open(`<h2>أدوات التجربة</h2><div class="mu sm">تختفي هذه النافذة في النسخة الحقيقية.</div><b>شاهد شاشة القسم من هنا:</b><div class="row wrap">${classes().map(c=>`<button class="btn" style="background:${esc(c.color)};box-shadow:0 4px 0 rgba(43,45,66,.25)" data-a="prev" data-i="${c.id}">تاب ${esc(c.name)}</button>`).join('')}</div><div class="mu xs">أو افتح هذا الملف في نافذة ثانية بإضافة ${ltr('?dev=tab')} إلى العنوان، واربطها كتاب حقيقي.</div><button class="btn s" data-a="abfake">أضف أيام غياب خيالية</button><button class="btn s" data-a="finfake">املأ 5 أشهر سابقة بأرقام مالية خيالية</button><b>غيّر ساعة البرنامج:</b><div class="row wrap">${cfg().sessions.map((s,i)=>`<button class="btn s" data-a="tm" data-i="${toMin(s.to)-10}">${ltr('10')} د قبل نهاية ${esc(sessName(i))}</button><button class="btn s" data-a="tm" data-i="${toMin(s.to)+5}">بعد نهايته بـ 5 د</button><button class="btn s" data-a="tm" data-i="${toMin(s.to)+20}">بـ 20 د</button>`).join('')}<button class="btn n" data-a="tm" data-i="">الساعة الحقيقية</button></div><button class="btn n" data-a="dclose">إغلاق</button>`)},
   tm(i){DB.set('settings','demo',{offset:i===''?0:(+i-parts(Date.now()).min)*60000});Dlg.close()},
   prev(i){UI.t=null;Dlg.close();if(Admin.page==='student')Form.dirty=false;Tab.preview=true;Tab.cid=i;mount()},unprev(){Tab.preview=false;Admin.page='call';mount()}
 };
@@ -1771,7 +1850,7 @@ addEventListener('DOMContentLoaded',async()=>{
   DB.on(draw);mount();
   setInterval(()=>{DB.poll();Cloud.tick();if(view===Tab)Tab.tick();Login.tick();
     Tab.still();
-    if(view===Admin){Admin.idle();Cloud.tidy();Rep.watch();const M=S.active().filter(c=>S.lost(c));if(M.some(c=>!Admin.seen[c.id+c.ts])){M.forEach(c=>Admin.seen[c.id+c.ts]=1);UI.red(M.map(c=>fullName(DB.get('students',c.sid))).join('، ')+': غير موجود في القسم. ابحث عنه الآن.')}}if(Pin.o?.guard&&Pin.tries().until)Pin.draw();draw()},1000);
+    if(view===Admin){Admin.idle();Cloud.tidy();Ab.load();Rep.watch();const M=S.active().filter(c=>S.lost(c));if(M.some(c=>!Admin.seen[c.id+c.ts])){M.forEach(c=>Admin.seen[c.id+c.ts]=1);UI.red(M.map(c=>fullName(DB.get('students',c.sid))).join('، ')+': غير موجود في القسم. ابحث عنه الآن.')}}if(Pin.o?.guard&&Pin.tries().until)Pin.draw();draw()},1000);
 });
 </script>
 <!-- مكتبة Firebase 13.5.1 من Google (رخصة Apache-2.0)، مدمجة ليعمل الملف وحده -->
