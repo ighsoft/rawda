@@ -196,7 +196,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 <script>
 'use strict';
 /* ═══════════ 1) أدوات عامة ═══════════ */
-const BUILD='r1-23';
+const BUILD='r1-24';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -422,7 +422,7 @@ const DEF={name:'الروضة',phone:'',address:'',year:'2026/2027',autolock:2,k
   cats:[{id:'rent',name:'الكراء',m:true},{id:'elec',name:'الكهرباء والماء',m:true},{id:'net',name:'الإنترنت والهاتف',m:true},{id:'tax',name:'الضرائب',m:false},{id:'fuel',name:'الوقود',m:false},{id:'parts',name:'قطع الغيار',m:false},{id:'sup',name:'اللوازم',m:false},{id:'fix',name:'الإصلاحات',m:false}],
  sib:'ask',
   /* f: شهري m أو سنوي y */
-  payFrom:'',payEnd:6,lateDays:10,svcs:[{id:'reg',name:'التسجيل',f:'y',p:0},{id:'sup',name:'المستهلكات',f:'y',p:0},{id:'bus',name:'النقل',f:'m',p:0}],
+  payFrom:'',fee:null,feeH:[],payEnd:6,lateDays:10,svcs:[{id:'reg',name:'التسجيل',f:'y',p:0},{id:'sup',name:'المستهلكات',f:'y',p:0},{id:'bus',name:'النقل',f:'m',p:0}],
   /* أعمار التلقيح بالأشهر. يراجعها المدير مع الدفتر الصحي */
   vacs:[{id:'v18',name:'جرعة 18 شهرًا',m:18},{id:'v60',name:'جرعة 5 سنوات',m:60}],vacBefore:15,
   waPay:'السلام عليكم {الولي}، نذكّركم بمستحقات {الروضة}:\n{التفاصيل}\nالمجموع: {المبلغ}\nشكرًا لكم.',
@@ -966,7 +966,7 @@ const Form={
     const cur=DB.get('students',id);if(cur)doc.card=cur.card;if(!doc.tnote&&cur?.tnote===undefined&&hTxt(doc))delete doc.tnote; // لم يُتخذ قرار: يبقى التنبيه
     if(!DB.put('students',id,doc))return;
     const old=DB.get('billing',id);const nb={fee:num0(fee),disc:num0(disc),sv,part};DB.set('billing',id,{...nb,hist:Fee.change(old,nb,doc,fall)});
-    if(isNew)op(`إضافة تلميذ: ${fullName(doc)} ${num}`);else if((old?.fee??null)!==num0(fee)||(old?.disc??null)!==num0(disc))op(`تغيير قسط ${fullName(doc)}: ${old?.fee??'—'} ← ${num0(fee)??'—'}`);else op(`تعديل ملف: ${fullName(doc)}`);
+    if(isNew)op(`إضافة تلميذ: ${fullName(doc)} ${num}`);else if((old?.fee??null)!==num0(fee)||(old?.disc??null)!==num0(disc))op(`تغيير قسط ${fullName(doc)}: ${old?.fee??(cfg().fee!=null?'الموحد':'—')} ← ${num0(fee)??(cfg().fee!=null?'الموحد':'—')}`);else op(`تعديل ملف: ${fullName(doc)}`);
     this.dirty=false;Admin.go('students');UI.toast((isNew?'أُضيف ':'حُفظ ')+fullName(doc)+' · '+num)}
 };
 PG.student={
@@ -984,7 +984,7 @@ PG.student={
     ${d.id?'<section class="card col"><h3>الغياب والتأخر <span class="mu xs">آخر 31 يومًا</span></h3><div id="fab" class="col" style="gap:8px"></div></section>':''}
     <section class="card col"><h3>الإخوة في الروضة</h3><div id="fsb"></div></section>
     <section class="card col ${two()&&(cfg().oneShift||cfg().lunch)?'':'hide'}"><h3>الدوام</h3><div class="row wrap" id="fsh"></div></section>
-    <section class="card col"><h3>التسجيل والقسط</h3><div class="g3">${f('fee','القسط الشهري (DH)','dir="ltr" inputmode="decimal"')}${f('disc','تخفيض (DH)','dir="ltr" inputmode="decimal"')}${f('reg','تاريخ التسجيل','type="date"')}</div><div id="fsv" class="col" style="gap:8px"></div></section></div></div>
+    <section class="card col"><h3>التسجيل والقسط</h3><div class="g3">${f('fee',cfg().fee!=null?'قسط خاص (DH)':'القسط الشهري (DH)',`dir="ltr" inputmode="decimal"${cfg().fee!=null?` placeholder="${cfg().fee}"`:''}`)}${f('disc','تخفيض (DH)','dir="ltr" inputmode="decimal"')}${f('reg','تاريخ التسجيل','type="date"')}</div>${cfg().fee!=null?`<span class="note" style="background:var(--vl)">القسط الموحد <b>${dh(cfg().fee)}</b> يُطبَّق عليه تلقائيًا. اترك خانة «قسط خاص» فارغة، إلا إذا كان مبلغه مختلفًا (0 = معفى).</span>`:''}<div id="fsv" class="col" style="gap:8px"></div></section></div></div>
    <div class="foot"><button class="btn g big" style="padding:0 40px" data-a="svst">حفظ</button><button class="btn n big" data-a="nav" data-i="students">إلغاء</button></div></div>`},
   init(){this.auth()},
   auth(){put('#fau',Form.d.auth.map((a,i)=>`<div class="row"><input class="inp" data-f="auth.${i}.name" value="${esc(a.name)}" placeholder="الاسم" aria-label="اسم الشخص"><select class="inp" style="width:130px;flex-shrink:0" data-f="auth.${i}.rel" aria-label="الصلة">${RELS.map(r=>`<option ${r===a.rel?'selected':''}>${r}</option>`).join('')}</select><button class="btn p ic" style="flex-shrink:0" data-a="delau" data-i="${i}" aria-label="حذف هذا الشخص">${ic('del')}</button></div>`).join('')||'<span class="mu sm">أضف الأب والأم على الأقل. إذا بقيت فارغة يظهر الولي وحده عند التسليم.</span>')},
@@ -995,7 +995,7 @@ PG.student={
     {const e=$('[data-f=tnote]'),h=hTxt({health:d.health,healthNote:$('[data-f=healthNote]')?.value.trim()});put('#fhh',h&&e&&!e.value.trim()?'<b style="color:var(--re)">الأستاذ(ة) لا يرى هذه الملاحظة.</b>':'')}
     if($('#fab'))put('#fab',Ab.file(DB.get('students',d.id)||d));
     put('#fsh',(cfg().oneShift?[['both','الدوامان'],['am','الصباح فقط'],['pm','المساء فقط']].map(x=>C((d.shift||'both')===x[0],'fs','shift:'+x[0],x[1])).join(''):'')+(cfg().lunch?C(!!d.lunch,'fl','',(d.lunch?'✓ ':'')+'يبقى للغداء','#9A6A00'):''));
-    const old=d.id&&DB.get('billing',d.id),past=old&&old.fee!=null&&Fee.months({...DB.get('students',d.id)}).some(m=>m<today().slice(0,7));
+    const old=d.id&&DB.get('billing',d.id),past=old&&Fee.of(old)!=null&&Fee.months({...DB.get('students',d.id)}).some(m=>m<today().slice(0,7));
     put('#fsv',`<b>الرسوم والخدمات</b>${Fee.svcs().map(x=>{const v=Form.sv0[x.id]??null,on=v===false?false:v===null?x.f==='y':true;return `<div class="row wrap">${C(on,'fsvc',x.id,(on?'✓ ':'')+x.name)}<span class="mu sm">${x.f==='y'?'كل سنة':'كل شهر'}</span>${on?`<input class="inp ltr" style="width:110px" inputmode="decimal" data-v="${x.id}" value="${esc(v===null?x.p:v)}" aria-label="مبلغ ${esc(x.name)}"><span class="mu sm">DH</span>`:''}</div>`}).join('')||'<span class="mu sm">أضف أنواع الرسوم من شاشة الأقساط.</span>'}
       <div class="row wrap">${C(d.part,'fpart','',(d.part?'✓ ':'')+'الدفع الجزئي مسموح')}</div>${past?`<div class="fld">إذا غيّرت المبالغ، تُطبَّق<div class="row wrap">${C(!d.fall,'ffall','','من هذا الشهر')}${C(d.fall,'ffall','1','على كل الأشهر غير المؤداة')}</div></div>`:''}`);
     const bd=$('[data-f=birth]')?.value||d.birth||'',vb=d.vac.book,rv=cfg().vacs.filter(v=>bd&&Vac.at(bd,v)<=today());
@@ -1108,22 +1108,25 @@ const Fee={
   months(s){const c=cfg();if(!c.payFrom)return [];let m=(s.reg||'').slice(0,7);if(m<c.payFrom)m=c.payFrom;const out=s.archived?(s.outAt||'').slice(0,7)||'0':'9',o=[],e=c.year.slice(5)+'-'+p2(c.payEnd);
     for(;m<=e&&m<=out&&o.length<200;m=mAdd(m,1))if(this.on(m))o.push(m);return o},
   rate:(b,m)=>(b.hist||[]).filter(h=>h.to>=m).sort((x,y)=>x.to<y.to?-1:1)[0]||b,
-  parts(b,m){const r=this.rate(b,m),o=[];const n=Math.max(0,(r.fee||0)-(r.disc||0));if(n)o.push(['القسط',n]);this.svcs().forEach(x=>{const v=r.sv?.[x.id];if(x.f==='m'&&v>0)o.push([x.name,v])});return o},
+  /* القسط الموحد للمدرسة: لكل من ليس في ملفه قسط خاص. feeH: مبالغه السابقة، فلا تتغير الأشهر الماضية */
+  std(m){const h=(cfg().feeH||[]).filter(h=>h.to>=m).sort((x,y)=>x.to<y.to?-1:1)[0];return h?h.fee:cfg().fee},
+  of:b=>b?.fee??cfg().fee??null,
+  parts(b,m){const r=this.rate(b,m),o=[];const n=Math.max(0,((r.fee??this.std(m))||0)-(r.disc||0));if(n)o.push(['القسط',n]);this.svcs().forEach(x=>{const v=r.sv?.[x.id];if(x.f==='m'&&v>0)o.push([x.name,v])});return o},
   yearly(b,x){const v=b.sv?.[x.id];return v===false?0:v==null||v===true?x.p||0:v},
   /* عند تغيير المبالغ: الأشهر السابقة تبقى بالمبلغ القديم، إلا إذا اختار المدير غير ذلك */
-  change(old,nb,s,all){if(all)return [];const h=old?.hist||[],pv=mAdd(today().slice(0,7),-1),mv=b=>[b.fee||0,b.disc||0,...this.svcs().filter(x=>x.f==='m').map(x=>b.sv?.[x.id]||0)].join();
-    if(!old||old.fee==null||mv(old)===mv(nb)||!this.months(s).some(m=>m<=pv)||h.some(x=>x.to>=pv))return h;return [...h,{to:pv,fee:old.fee??null,disc:old.disc??null,sv:old.sv||{}}]},
+  change(old,nb,s,all){if(all)return [];const h=old?.hist||[],pv=mAdd(today().slice(0,7),-1),mv=b=>[b.fee??'std',b.disc||0,...this.svcs().filter(x=>x.f==='m').map(x=>b.sv?.[x.id]||0)].join();
+    if(!old||this.of(old)==null||mv(old)===mv(nb)||!this.months(s).some(m=>m<=pv)||h.some(x=>x.to>=pv))return h;return [...h,{to:pv,fee:old.fee??null,disc:old.disc??null,sv:old.sv||{}}]},
   lines(s){const b=DB.get('billing',s.id)||{},t=today(),cur=t.slice(0,7),day=+t.slice(8),lim=cfg().lateDays,o=[],ys=new Set();
     const add=(k,t,due,m,sub)=>{const p=b.paid?.[k]||{},a=p.a||0;if(due||a)o.push({k,t,sub,m,due,a,rem:p.full?0:Math.max(0,r2(due-a)),next:m>cur,late:m<cur||m===cur&&day>lim})};
     this.months(s).forEach(m=>{const y=this.year(m);if(!ys.has(y)){ys.add(y);this.svcs().filter(x=>x.f==='y').forEach(x=>add('y'+y+'_'+x.id,`${x.name} ${y}/${y+1}`,this.yearly(b,x),m,''))}
       const P=this.parts(b,m);add('m'+m,mName(m),r2(P.reduce((n,x)=>n+x[1],0)),m,P.length>1?P.map(x=>x[0]+' '+x[1]).join(' + '):'')});return o},
   sum(s){const L=this.lines(s),O=L.filter(l=>l.rem&&!l.next),adv=L.filter(l=>l.next&&l.k[0]==='m'&&!l.rem),owe=r2(O.reduce((n,l)=>n+l.rem,0));
-    return {L,O,owe,late:O.some(l=>l.late),none:DB.get('billing',s.id)?.fee==null,adv:!owe&&adv.length?adv[adv.length-1]:null}},
+    return {L,O,owe,late:O.some(l=>l.late),none:this.of(DB.get('billing',s.id))==null,adv:!owe&&adv.length?adv[adv.length-1]:null}},
   text:O=>O.map(l=>`${l.t} (${l.rem} DH)`).join('، ')
 };
 PG.pay={st:'all',
-  html:()=>!cfg().payFrom?`<div class="page" style="align-items:center;justify-content:center;text-align:center">${ic('pay')}<h2>قبل البداية</h2><div class="mu">حدد من أي شهر يبدأ حساب الأقساط، ومبالغ التسجيل والمستهلكات والنقل.</div><button class="btn big" data-a="feeset">إعداد الأقساط</button></div>`
-   :`<div class="page"><div class="row wrap"><h1 class="sp">الأقساط</h1><button class="btn s" data-a="feeset">أنواع الرسوم</button><span id="prm"></span></div><div class="g3" id="pst"></div>
+  html:()=>!cfg().payFrom?`<div class="page" style="align-items:center;justify-content:center;text-align:center">${ic('pay')}<h2>قبل البداية</h2><div class="mu">حدد القسط الشهري، ومن أي شهر يبدأ الحساب، ومبالغ التسجيل والمستهلكات والنقل.</div><button class="btn big" data-a="feeset">إعداد الأقساط</button></div>`
+   :`<div class="page"><div class="row wrap"><h1 class="sp">الأقساط</h1><button class="btn s" data-a="feeset">القسط والرسوم</button><span id="prm"></span></div><div class="g3" id="pst"></div>
    <label class="search">${ic('find')}<input id="q" autocomplete="off" aria-label="ابحث عن تلميذ" placeholder="الاسم أو الرقم أو الولي أو هاتفه..."></label><div class="row wrap" id="pfl"></div><div class="row wrap" id="fp"></div><div id="pl" class="col" style="gap:10px;padding-bottom:60px"></div></div>`,
   draw(){if(!$('#pl')){if(cfg().payFrom)Admin.mountPage();return}
     const M=today().slice(0,7),q=latin(UI.q).trim().toLowerCase(),A=S.students().map(s=>({s,...Fee.sum(s)})),out=DB.list('students').filter(s=>s.archived).map(s=>({s,...Fee.sum(s)})).filter(x=>x.owe),
@@ -1409,11 +1412,20 @@ const Rem={Q:[],i:0,sent:0,
 };
 /* نافذة أنواع الرسوم، ونافذة أعمار التلقيح */
 const FeeSet={L:[],k:'fee',
-  rows(){return this.L.map((x,i)=>`<div class="row"><input class="inp" id="fn${i}" value="${esc(x.name)}" placeholder="الاسم" maxlength="40" aria-label="الاسم" style="min-width:0"><input class="inp ltr" id="fv${i}" value="${esc(this.k==='fee'?x.p:x.m)}" inputmode="decimal" style="width:90px;flex-shrink:0" aria-label="${this.k==='fee'?'المبلغ':'العمر بالأشهر'}">${this.k==='fee'?`<select class="inp" id="ff${i}" style="width:124px;flex-shrink:0" aria-label="التكرار"><option value="m" ${x.f==='m'?'selected':''}>كل شهر</option><option value="y" ${x.f==='y'?'selected':''}>كل سنة</option></select>`:'<span class="mu sm">شهرًا</span>'}<button class="btn p ic" style="flex-shrink:0" data-a="fsdel" data-i="${i}" aria-label="حذف">${ic('del')}</button></div>`).join('')},
-  open(){if(!Admin.unlocked)return Admin.need(()=>this.open());this.k='fee';const c=cfg(),y=c.year.slice(0,4),M=[];for(let m=y+'-09';m<=c.year.slice(5)+'-08';m=mAdd(m,1))M.push(m);const cur=c.payFrom||today().slice(0,7);if(!M.includes(cur))M.unshift(cur);this.L=structuredClone(Fee.svcs());
-    Dlg.open(`<h2>إعداد الأقساط</h2><div class="g2"><label class="fld">يبدأ الحساب من شهر<select class="inp" id="fsm">${M.map(m=>`<option value="${m}" ${m===cur?'selected':''}>${mName(m)}</option>`).join('')}</select></label><label class="fld">آخر شهر في السنة<select class="inp" id="fse">${[5,6,7,8].map(n=>`<option value="${n}" ${n===c.payEnd?'selected':''}>${MON[n-1]}</option>`).join('')}</select></label></div><span class="mu xs">ما قبل شهر البداية لا يُطالَب به أحد.</span>
+  rows(){return this.L.map((x,i)=>`<div class="row wrap"><input class="inp" id="fn${i}" value="${esc(x.name)}" placeholder="الاسم" maxlength="40" aria-label="الاسم" style="min-width:0;flex:1 1 150px;width:auto"><input class="inp ltr" id="fv${i}" value="${esc(this.k==='fee'?x.p:x.m)}" inputmode="decimal" style="width:90px;flex-shrink:0" aria-label="${this.k==='fee'?'المبلغ':'العمر بالأشهر'}">${this.k==='fee'?`<select class="inp" id="ff${i}" style="width:124px;flex-shrink:0" aria-label="التكرار"><option value="m" ${x.f==='m'?'selected':''}>كل شهر</option><option value="y" ${x.f==='y'?'selected':''}>كل سنة</option></select>`:'<span class="mu sm">شهرًا</span>'}<button class="btn p ic" style="flex-shrink:0" data-a="fsdel" data-i="${i}" aria-label="حذف">${ic('del')}</button></div>`).join('')},
+  open(){if(!Admin.unlocked)return Admin.need(()=>this.open());this.k='fee';this.all=false;const c=cfg(),y=c.year.slice(0,4),M=[];for(let m=y+'-09';m<=c.year.slice(5)+'-08';m=mAdd(m,1))M.push(m);const cur=c.payFrom||today().slice(0,7);if(!M.includes(cur))M.unshift(cur);this.L=structuredClone(Fee.svcs());
+    const X=S.students().filter(s=>DB.get('billing',s.id)?.fee!=null).length;
+    Dlg.open(`<h2>إعداد الأقساط</h2><div class="note col" style="background:var(--vl);gap:8px"><label class="fld"><b>القسط الشهري الموحد (DH)</b><input class="inp ltr" id="fsf" autofocus inputmode="decimal" value="${c.fee??''}" placeholder="مثال: 500" style="font-size:22px;font-weight:800"></label><span class="xs">يُطبَّق على كل التلاميذ تلقائيًا، ولا تكتبه في ملفاتهم. من له قسط خاص في ملفه يبقى عليه${X?` (الآن: ${nKids(X)})`:''}. اتركه فارغًا إذا كان لكل تلميذ مبلغ مختلف.</span>${this.old(c)?'<div class="fld">إذا غيّرت القسط الموحد، يُطبَّق<div class="row wrap" id="fsa"></div></div>':''}</div><div class="g2"><label class="fld">يبدأ الحساب من شهر<select class="inp" id="fsm">${M.map(m=>`<option value="${m}" ${m===cur?'selected':''}>${mName(m)}</option>`).join('')}</select></label><label class="fld">آخر شهر في السنة<select class="inp" id="fse">${[5,6,7,8].map(n=>`<option value="${n}" ${n===c.payEnd?'selected':''}>${MON[n-1]}</option>`).join('')}</select></label></div><span class="mu xs">ما قبل شهر البداية لا يُطالَب به أحد.</span>
       <label class="fld">يُعتبر متأخرًا بعد يوم (من الشهر)<input class="inp ltr" id="fsl" inputmode="numeric" value="${c.lateDays}"></label><b>الرسوم والخدمات (DH)</b><div id="fsr" class="col" style="gap:8px">${this.rows()}</div><button class="btn s" data-a="fsadd">+ إضافة رسم أو خدمة</button><span class="mu xs">السنوي يُطبَّق على الجميع، ويمكن إلغاؤه من ملف التلميذ. الشهري (مثل النقل) تختاره في ملف كل تلميذ يستفيد منه، ويمكن تغيير مبلغه هناك.</span>
-      <div class="row"><button class="btn g big sp" data-a="fssave">حفظ</button>${Dlg.cancel}</div>`,{sticky:true})},
+      <div class="row"><button class="btn g big sp" data-a="fssave">حفظ</button>${Dlg.cancel}</div>`,{sticky:true});this.chips()},
+  old:c=>c.fee!=null&&!!c.payFrom&&c.payFrom<today().slice(0,7),
+  chips(){if($('#fsa'))put('#fsa',Form.chip(!this.all,'fsall','','من هذا الشهر')+Form.chip(this.all,'fsall','1','على كل الأشهر غير المؤداة'))},
+  /* من كُتب في ملفه نفس مبلغ المدرسة: يبقى مبلغًا خاصًا لا يتبع أي تغيير، إلا إذا ربطه المدير */
+  same(v){const L=S.students().filter(s=>v.includes(DB.get('billing',s.id)?.fee));if(!L.length)return false;this.lk=L.map(s=>s.id);
+    Dlg.open(`<h2>${nKids(L.length)} مكتوب في ملفاتهم ${v.map(dh).join(' أو ')}</h2><div class="mu">هل يتبعون القسط الموحد من الآن؟ إذا تغيّر مبلغه لاحقًا، يتغير لهم أيضًا بدون فتح ملفاتهم. الأشهر السابقة والتخفيضات تبقى كما هي.</div><div class="note sm" style="max-height:130px;overflow:auto">${esc(L.map(fullName).join('، '))}</div><div class="row"><button class="btn g big sp" data-a="fslink">نعم، يتبعون الموحد</button><button class="btn n big" data-a="dclose">لا، اتركهم</button></div>`,{sticky:true});return true},
+  async link(){const L=this.lk;if(this.busy||!L)return;if(!Backup.ready())return UI.red('هذه العملية تحتاج الإنترنت.');this.busy=true;
+    try{const w=[];L.forEach(i=>{const s=DB.get('students',i),b=DB.get('billing',i);if(s&&b?.fee!=null)w.push(['billing',{id:i,fee:null,hist:Fee.change(b,{...b,fee:null},s)},'m'])});await DB.bulk(w);op(`ربط ${nKids(w.length)} بالقسط الموحد`);this.lk=null;Dlg.close();UI.toast(nKids(w.length)+' على القسط الموحد')}
+    catch(e){UI.red('لم يكتمل الربط. أعد المحاولة. '+Cloud.err(e))}finally{this.busy=false;draw()}},
   vac(){this.k='vac';this.L=structuredClone(cfg().vacs);Dlg.open(`<h2>أعمار التلقيح</h2><div class="note" style="background:#FFF1C2;color:#6B4E00">راجع هذه الأعمار مع الدفتر الصحي أو المركز الصحي: الجدول الوطني قد يتغير.</div><div id="fsr" class="col" style="gap:8px">${this.rows()}</div><button class="btn s" data-a="fsadd">+ إضافة تلقيح</button><span class="mu xs">العمر بالأشهر: سنة = 12، خمس سنوات = 60.</span><div class="row"><button class="btn g big sp" data-a="fssave">حفظ</button>${Dlg.cancel}</div>`,{sticky:true})},
   read(){this.L.forEach((x,i)=>{x.name=$('#fn'+i).value.trim();const v=latin($('#fv'+i).value).trim().replace(',','.');if(this.k==='fee'){x.p=v;x.f=$('#ff'+i).value}else x.m=v})},
   add(){this.read();this.L.push(this.k==='fee'?{id:uid(),name:'',f:'y',p:''}:{id:uid(),name:'',m:''});$('#fsr').innerHTML=this.rows();$('#fn'+(this.L.length-1)).focus()},
@@ -1421,7 +1433,9 @@ const FeeSet={L:[],k:'fee',
   save(){this.read();const F=this.k==='fee';for(const x of this.L){if(!x.name)return UI.red('اكتب اسم كل سطر أو احذفه');if(F){if(x.p==='')x.p='0';if(!/^\d+(\.\d{1,2})?$/.test(x.p))return UI.red('مبلغ غير صحيح: '+x.name)}else if(!/^\d{1,3}$/.test(x.m)||+x.m<1)return UI.red('عمر غير صحيح: '+x.name)}
     if(!F){save1({vacs:this.L.map(x=>({...x,m:+x.m}))});Dlg.close();return UI.toast('حُفظت أعمار التلقيح')}
     const l=latin($('#fsl').value).trim();if(!/^\d+$/.test(l)||+l<1||+l>28)return UI.red('يوم التأخر من 1 إلى 28');
-    save1({payFrom:$('#fsm').value,payEnd:+$('#fse').value,lateDays:+l,svcs:this.L.map(x=>({...x,p:+x.p}))});op('تعديل إعداد الأقساط');Dlg.close();if(Admin.page==='pay')Admin.mountPage();UI.toast('حُفظ إعداد الأقساط')}
+    const c=cfg(),t=latin($('#fsf').value).trim().replace(',','.'),pv=mAdd(today().slice(0,7),-1);if(t&&!/^\d+(\.\d{1,2})?$/.test(t))return UI.red('القسط الموحد غير صحيح');
+    const fee=t===''?null:+t,was=c.fee,ch=fee!==was;let feeH=c.feeH||[];if(ch&&was!=null)feeH=this.all?[]:!this.old(c)||feeH.some(h=>h.to>=pv)?feeH:[...feeH,{to:pv,fee:was}];
+    save1({fee,feeH,payFrom:$('#fsm').value,payEnd:+$('#fse').value,lateDays:+l,svcs:this.L.map(x=>({...x,p:+x.p}))});op(ch?`القسط الموحد: ${was??'—'} ← ${fee??'—'}`:'تعديل إعداد الأقساط');Dlg.close();if(Admin.page==='pay')Admin.mountPage();else draw();if(ch&&fee!=null)this.same([...new Set([fee,was].filter(x=>x!=null&&x>0))]);UI.toast('حُفظ إعداد الأقساط')}
 };
 /* ——— دفتر التلقيح ——— */
 const Vac={
@@ -1445,7 +1459,7 @@ PG.settings={
    return `<div class="page"><div class="row wrap"><h1 class="sp">الإعدادات</h1><span class="mu sm">التغييرات تُحفظ تلقائيًا</span></div><div class="form" style="padding-bottom:50px"><div>
    <section class="card col"><h3>عام</h3>${f('name','اسم الروضة')}<div class="g2">${f('phone','الهاتف','dir="ltr" inputmode="tel"')}${f('year','السنة الدراسية','dir="ltr" placeholder="2026/2027"')}</div>${f('address','العنوان')}</section>
    <section class="card col"><h3>الأمان</h3><button class="btn s" data-a="chpin">تغيير رمز المدير</button><div class="fld">القفل التلقائي بعد<div class="row" id="s1"></div></div><div class="fld">أرقام لوحة رمز المدير<div class="row wrap" id="s8"></div><span class="xs">المتغيرة تمنع من يراقب يدك من معرفة الرمز.</span></div></section>
-   <section class="card col"><h3>الأقساط والرسوم</h3><button class="btn s" data-a="feeset">أنواع الرسوم وبداية الحساب</button></section>
+   <section class="card col"><h3>الأقساط والرسوم</h3><div id="s9"></div><button class="btn s" data-a="feeset">القسط الشهري وأنواع الرسوم</button></section>
    <section class="card col"><h3>الأجور</h3><div class="fld">غياب الموظف<div class="row wrap" id="s5"></div></div><div class="fld">قيمة اليوم<div class="row wrap" id="s6"></div></div><span class="mu xs">هذا هو الاختيار المقترح. يمكنك تغييره لكل غياب، وتعديل المبلغ عند الأداء.</span></section>
    <section class="card col"><h3>المصاريف</h3><button class="btn s" data-a="catset">أنواع المصاريف</button></section>
    <section class="card col"><h3>التلقيح</h3><button class="btn s" data-a="vacset">أعمار التلقيح</button>${f('vacBefore','التنبيه قبل بلوغ السن (يوم)','dir="ltr" inputmode="numeric" data-n="0-60"')}</section>
@@ -1457,7 +1471,7 @@ PG.settings={
    ${Cloud.on?`<section class="card col"><h3>البرنامج</h3><span class="mu sm">${ltr(DB.school)} · النسخة ${ltr(BUILD)}</span></section>`:`<section class="card col"><h3>النسخة التجريبية ${BUILD}</h3><span class="mu sm">تمسح كل ما على هذا الجهاز وتعيد الأسماء الخيالية ورمز المدير ${ltr('1234')}.</span><button class="btn p" data-a="reset">إعادة بيانات التجربة</button></section>`}</div></div></div>`},
   draw(){const c=cfg(),C=Form.chip,bl=Backup.last(),off=Backup.busy?'disabled':'';
     put('#bk',`<div class="col"><b style="color:${Backup.due()?'var(--re)':'inherit'}">${bl?'آخر نسخة: '+ltr(fdate(parts(bl).date)+' '+hm(bl)):'لم تُنزَّل أي نسخة بعد'}</b><button class="btn" data-a="bksave" ${off}>${Backup.busy?'انتظر...':'تنزيل نسخة احتياطية'}</button><button class="btn s" data-a="bkpick" ${off}>استرجاع من نسخة</button></div>`);
-    put('#s1',[1,2,5].map(n=>C(c.autolock===n,'sv','autolock:'+n,n===1?'دقيقة':n===2?'دقيقتين':'5 دقائق')).join(''));put('#s8',C(c.keys!=='fix','sv','keys:mix','تتغير كل مرة')+C(c.keys==='fix','sv','keys:fix','ثابتة'));
+    put('#s1',[1,2,5].map(n=>C(c.autolock===n,'sv','autolock:'+n,n===1?'دقيقة':n===2?'دقيقتين':'5 دقائق')).join(''));put('#s9',c.fee!=null?`القسط الشهري الموحد: <b style="font-size:20px">${dh(c.fee)}</b>`:'<span class="mu sm">القسط الموحد غير محدد: يُكتب المبلغ في ملف كل تلميذ.</span>');put('#s8',C(c.keys!=='fix','sv','keys:mix','تتغير كل مرة')+C(c.keys==='fix','sv','keys:fix','ثابتة'));
     put('#s2',C(!two(),'sess','1','دوام واحد')+C(two(),'sess','2','دوامان'));put('#s2t',two()?'الدوام الصباحي':'الدوام');$('#s2b').classList.toggle('hide',!two());
     put('#s3',two()?C(c.oneShift,'st','oneShift',(c.oneShift?'✓ ':'')+'حضور دوام واحد لبعض التلاميذ')+C(c.lunch,'st','lunch',(c.lunch?'✓ ':'')+'البقاء وقت الغداء'):'');
     put('#s7',C(c.absWa,'st',c.absWa?'':'absWa','نعم')+C(!c.absWa,'st',c.absWa?'absWa':'','لا'));
@@ -1714,7 +1728,7 @@ const Cam={st:null,async open(){
 const A={
   school(){const c=$('#sc').value.trim().toUpperCase();if(c==='DEMO'){demoOpen().then(()=>Login.go('role'));return}if(!/^RW-\d{4}$/.test(c)){put('#sm','الرمز يكون مثل RW-0001');return}Login.code=c;Login.go('act')},
   akind(i){const v=$('#ap').value;Login.kind=i;Login.go('act');$('#ap').value=v},act:()=>Login.run(async()=>{const re=Login.step==='re',c=re?DEV.d.school:Login.code;await Cloud.activate(c,re?DEV.d.kind:Login.kind,$('#ap').value);DB.open(c);Login.step='role';mount()}),
-  feeset:()=>FeeSet.open(),vacset:()=>FeeSet.vac(),fsadd:()=>FeeSet.add(),fsdel:i=>FeeSet.del(+i),fssave:()=>FeeSet.save(),
+  feeset:()=>FeeSet.open(),vacset:()=>FeeSet.vac(),fsadd:()=>FeeSet.add(),fsdel:i=>FeeSet.del(+i),fssave:()=>FeeSet.save(),fsall(i){FeeSet.all=!!i;FeeSet.chips()},fslink:()=>FeeSet.link(),
   payst(i){PG.pay.st=i;draw()},payo:i=>Pay.open(i),payl:i=>Pay.tog(i),payh(i){Pay.how=i;draw()},paygo:()=>Pay.go(),payv:i=>Pay.cancel(i),
   rcpt:i=>Rcpt.open(i),remind:()=>Rem.open(),remgo:()=>Rem.go(),remskip:()=>Rem.next(),remone:i=>Rem.one(i),
   fsvc(i){const x=Fee.svcs().find(x=>x.id===i),v=Form.d.sv[i]??null,on=v===false?false:v===null?x.f==='y':true;Form.d.sv[i]=on?false:x.f==='y'?null:x.p;Form.sv0={...Form.d.sv};Form.dirty=true;draw()},
