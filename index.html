@@ -183,7 +183,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 <script>
 'use strict';
 /* ═══════════ 1) أدوات عامة ═══════════ */
-const BUILD='r1-16';
+const BUILD='r1-17';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -203,8 +203,10 @@ function normPhone(v){
 const waNum=p=>p[0]==='0'?'212'+p.slice(1):p.replace('+','');
 const showPhone=p=>p&&p[0]==='0'?p.replace(/(\d\d)(?=\d)/g,'$1 '):p||'';
 async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
-async function mkPin(pin){const salt=uid();return {salt,hash:await sha(salt+':'+pin)}}
-const okPin=async(rec,pin)=>!!rec&&rec.hash===await sha(rec.salt+':'+pin);
+/* 4 أرقام فقط: نجعل حساب البصمة بطيئًا عمدًا، حتى لا تُجرَّب كل الاحتمالات بسرعة. it غائب = رمز قديم */
+async function slow(salt,pin,it){const e=new TextEncoder(),k=await crypto.subtle.importKey('raw',e.encode(pin),'PBKDF2',false,['deriveBits']);return [...new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:e.encode(salt),iterations:it},k,256))].map(x=>x.toString(16).padStart(2,'0')).join('')}
+async function mkPin(pin){const salt=uid()+uid(),it=600000;return {salt,it,hash:await slow(salt,pin,it)}}
+const okPin=async(rec,pin)=>!!rec&&rec.hash===await (rec.it?slow(rec.salt,pin,rec.it):sha(rec.salt+':'+pin));
 
 /* تخزين الجهاز، مع بديل في الذاكرة إذا منعه المتصفح */
 const LS=(()=>{let s=null;try{s=window.localStorage;s.setItem('rw_t','1');s.removeItem('rw_t')}catch(e){s=null}
@@ -257,7 +259,10 @@ const DB={
     if(!this.online())throw{code:'offline'};
     return FB.runTransaction(Cloud.db,async t=>{const rp=Cloud.ref('payments',p.id),rb=Cloud.ref('billing',p.sid),d=(await t.get(rp)).data(),b=await t.get(rb);if(!d||d.void)return;if(b.exists())t.set(rb,{paid:sub(b.data(),d.items)},{merge:true});t.set(rp,x,{merge:true})})},
   /* كتابات كثيرة على دفعات: [مجموعة، وثيقة] أو [مجموعة، رقم الوثيقة، null] للحذف */
-  async bulk(w,step){if(Cloud.on)for(let i=0;i<w.length;i+=100){const b=FB.writeBatch(Cloud.db),part=w.slice(i,i+100);part.forEach(([c,d,x])=>x===null?b.delete(Cloud.ref(c,d)):x==='m'?b.set(Cloud.ref(c,d.id),d,{merge:true}):b.set(Cloud.ref(c,d.id),d));await b.commit();step?.(part.length)}
+  async bulk(w,step){if(Cloud.on){
+      // بيانات الأهل أولًا في الذاكرة، حتى تُحفظ مع أي كتابة كاملة لملف القسط في نفس الدفعة
+      const W=w.map(([c,d,x])=>({c,d,x}));W.forEach(o=>{if(o.x!==null)o.o=o.c==='students'?Cloud.ops(o.c,o.d.id,o.d,o.x==='m'):null});W.forEach(o=>{if(o.x!==null&&!o.o)o.o=Cloud.ops(o.c,o.d.id,o.d,o.x==='m')});
+      for(let i=0;i<W.length;i+=100){const b=FB.writeBatch(Cloud.db),part=W.slice(i,i+100);part.forEach(({c,d,x,o})=>x===null?b.delete(Cloud.ref(c,d)):o.forEach(([k,n,v,m])=>b.set(Cloud.ref(k,n),v,{merge:m})));await b.commit();step?.(part.length)}}
     else w.forEach(([c,d,x])=>{x===null?this.del(c,d):x==='m'?this.set(c,d.id,d):this.put(c,d.id,d);step?.(1)})},
   /* حذف كل نداءات التلميذ وغيابه، حتى القديمة */
   async purge(sid){for(const c of ['calls','attendance']){const ids=Cloud.on?(await FB.getDocs(FB.query(Cloud.col(c),FB.where('sid','==',sid)))).docs.map(d=>d.id):this.list(c).filter(x=>x.sid===sid).map(x=>x.id);ids.forEach(i=>this.del(c,i))}}
@@ -300,11 +305,29 @@ const Cloud={
       this.ready[name]=1;DB.subs.forEach(f=>f())},
       e=>{this.ready[name]=1;this.fail=this.err(e);DB.subs.forEach(f=>f())})},
   /* كتابات هذا الجهاز التي لم تظهر بعد في رد القاعدة: تبقى فوقه حتى لا يمحوها رد أقدم منها */
+  /* بيانات الأهل والصحة لا تُكتب في ملف التلميذ (تقرؤه أجهزة الأقسام)، بل في billing/{تلميذ}.priv الذي لا يقرؤه إلا المدير.
+     الفصل والجمع هنا فقط: باقي البرنامج يرى عند المدير تلميذًا كاملًا، وفي القسم بدون هذه الخانات.
+     إذا بقيت خانة منها في ملف التلميذ (نسخة قديمة من البرنامج) فهي الأحدث، وtidy ينقلها */
+  PRIV:['parent','phone','phone2','auth','health','healthNote','birth'],priv:{},
+  has(d){return !!d&&this.PRIV.some(k=>d[k]!==undefined)},
+  part(d){const a={...d},b={};this.PRIV.forEach(k=>{if(a[k]!==undefined)b[k]=a[k];delete a[k]});return [a,b]},
+  join(){const S=this.base||{},o={};for(const i in S)o[i]={...(this.priv[i]||{}),...S[i]};DB.data.students=o},
+  /* كتابة واحدة -> ما يُكتب فعلًا: [مجموعة، رقم، وثيقة، دمج] */
+  ops(c,i,d,merge){if(c==='billing'&&!merge&&this.priv[i])return [[c,i,{...d,priv:this.priv[i]},false]];
+    if(c!=='students'||!this.has(d))return [[c,i,d,merge]];
+    const [a,b]=this.part(merge?{...(DB.get(c,i)||{}),...d}:d);this.priv[i]=b;return [[c,i,a,false],['billing',i,{id:i,priv:b},true]]},
+  async tidy(){if(this.tidied||this.role!=='admin'||!this.on||!this.online()||!this.ready.students||!this.ready.billing||!this.ready.school||this.lapsed())return;
+    const L=Object.keys(this.raw.students||{}).filter(i=>this.has(this.raw.students[i])&&!this.pend.students?.[i]);if(!L.length)return;this.tidied=true;let n=0;
+    try{for(let k=0;k<L.length;k+=50)n+=await FB.runTransaction(this.db,async t=>{const D=await Promise.all(L.slice(k,k+50).map(i=>t.get(this.ref('students',i))));let m=0;
+        D.forEach(x=>{const d=x.data();if(!this.has(d))return;const [a,b]=this.part(d);t.set(this.ref('billing',x.id),{id:x.id,priv:b},{merge:true});t.set(this.ref('students',x.id),a);m++});return m});
+      if(n)op('حماية: نُقلت بيانات الأهل والصحة إلى ملف المدير، العدد: '+n)}catch(e){}finally{setTimeout(()=>this.tidied=false,n?5000:60000)}},
   raw:{},pend:{},
   lay(c){const o={...(this.raw[c]||{})},P=this.pend[c]||{};
     for(const i in P){const p=P[i],r=o[i];
       if(p.del?!r:r&&Object.keys(p.v).every(k=>k==='ts'&&c==='logs'||same(r[k],p.v[k]))){delete P[i];continue}
       if(p.del)delete o[i];else o[i]=p.merge?{...(r||{}),...p.v}:p.v}
+    if(this.role==='admin'&&c==='students'){this.base=o;return this.join()}
+    if(c==='billing'){this.priv={};for(const i in o){const {priv,...d}=o[i];if(priv){this.priv[i]=priv;o[i]=d}}DB.data[c]=o;return this.join()}
     DB.data[c]=o},
   hold(c,i,p,done){const P=this.pend[c]=this.pend[c]||{},was=P[i];
     if(p.merge&&was&&!was.del)p={v:{...was.v,...p.v},merge:was.merge};else if(p.merge&&was?.del)p={v:p.v};
@@ -312,7 +335,7 @@ const Cloud={
     done.then(end,e=>{end();this.refused(e,c)})},
   inn(c,i,d){const o={...d,id:i};if(c==='logs')o.ts=d.ts?.toMillis?.()||d.at||0;return o},
   open(){
-    this.init();this.stop();this.on=true;this.role=DEV.d.kind;this.ready={};this.fail='';this.fromCache=true;this.off=DEV.d.off||0;DB.data={};this.raw={};this.pend={};
+    this.init();this.stop();this.on=true;this.role=DEV.d.kind;this.ready={};this.fail='';this.fromCache=true;this.off=DEV.d.off||0;DB.data={};this.raw={};this.pend={};this.priv={};this.base={};this.tidied=false;
     const A=this.role==='admin';
     this.listen('school',FB.doc(this.db,'schools',DB.school),s=>{const d=s.data();this.school=d?{...d,expires:d.expires?.toMillis?.()||0}:null});
     ['settings','classes','students','logins',...(A?['secure','billing','staff','counters','tablets','pairs']:[])].forEach(c=>this.listen(c,this.col(c)));
@@ -323,7 +346,7 @@ const Cloud={
     if(this.role==='admin'){this.listen('alertsDone',FB.query(this.col('alertsDone'),FB.where('m','==',m)));this.logs(m+'-01');this.pays(m+'-01')}},
   pays(from){this.pfrom=from;this.listen('payments',FB.query(this.col('payments'),FB.where('date','>=',from)))},
   logs(from){this.from=from;this.listen('logs',FB.query(this.col('logs'),FB.where('date','>=',from)))},
-  loaded(){return ['school','settings','classes','students','calls',...(this.role==='admin'?['secure']:['logins','tablets'])].every(k=>this.ready[k])},
+  loaded(){return ['school','settings','classes','students','calls',...(this.role==='admin'?['secure','billing']:['logins','tablets'])].every(k=>this.ready[k])},
   online(){return navigator.onLine&&!this.fromCache},
   tick(){if(this.on&&today()!==this.day)this.daily();if(this.on&&Date.now()-(this.syncAt||0)>3600000&&this.online())this.sync()},
   /* فرق ساعة الجهاز عن ساعة الخادم */
@@ -334,7 +357,8 @@ const Cloud={
     if(/^(attendance|days|waiting)$/.test(c))o.date=i.slice(0,10);if(c==='alertsDone')o.m=i.slice(0,7);
     (DB.data[c]=DB.data[c]||{})[i]=merge?{...(DB.data[c][i]||{}),...o}:o;
     const v={...o};if(c==='logs'){o.at=o.ts;o.ts=FB.serverTimestamp()}
-    this.hold(c,i,{v,merge},FB.setDoc(this.ref(c,i),o,{merge}));
+    if(c==='students'||c==='billing'){const O=this.ops(c,i,o,!!merge),b=FB.writeBatch(this.db);O.forEach(([x,k,d,m])=>b.set(this.ref(x,k),d,{merge:m}));const done=b.commit();O.forEach(([x,k,d,m])=>this.hold(x,k,{v:d,merge:m},done))}
+    else this.hold(c,i,{v,merge},FB.setDoc(this.ref(c,i),o,{merge}));
     DB.subs.forEach(f=>f());return true},
   refused(e,c){if(this.role==='board'){if(c==='attendance')UI.red('لم يُرسل الغياب: '+this.err(e));return}UI.red(/permission/.test(e?.code)?(this.lapsed()?'لم يُحفظ: انتهى الاشتراك. النداء وحده يعمل. اتصل بـ IGH-SOFT.':'لم يُحفظ: رفض الخادم هذه العملية.'):'لم يُحفظ: '+this.err(e))},
   lapsed(){return !!this.school&&DB.real()>this.school.expires+7*864e5},
@@ -426,7 +450,8 @@ const Call={
   make(sid,i=S.idx()){
     const s=DB.get('students',sid);if(!s||s.archived||S.callOf(sid))return null;
     const n=DB.now(),id=K(sid,i); // معرّف ثابت: جهازان يناديان نفس الطفل = نداء واحد
-    return DB.put('calls',id,{id,sid,cid:s.cid,date:today(),sess:i,status:'sent',at:n,ts:n,n:1})?id:null},
+    const o=sibs(s).map(b=>S.callOf(b.id)).find(Boolean); // الإخوة المنادى عليهم معًا يظهرون معًا في القسم
+    return DB.put('calls',id,{id,sid,cid:s.cid,date:today(),sess:i,status:'sent',at:n,ts:n,n:1,fam:o?.fam||o?.id||id})?id:null},
   start(sid){
     const s=DB.get('students',sid);if(!s)return;
     if(S.callOf(sid)){UI.toast('سبق النداء على '+fullName(s));return}
@@ -1230,7 +1255,7 @@ const Tab={
     const sc=$('#tm .ts')?.scrollTop,sn=S.sent(c.id,i);
     $('#tb').classList.toggle('ringing',P.length>0);
     put('#th',`<div class="row wrap"><span class="tag" style="--c:${esc(c.color)};font-size:22px;padding:2px 18px">${esc(c.name)}</span><b class="sm">${P.length?'نداء من الإدارة':esc(DEV.d.role==='teacher'&&!this.preview?DEV.d.name:DB.list('logins').filter(x=>x.cids.includes(c.id)).map(x=>x.name).join('، '))}</b></div><div class="row wrap">${this.preview?'<button class="btn y" data-a="unprev">رجوع إلى المدير</button>':DEV.d.role==='teacher'?`<button class="btn n" data-a="logout">${DEV.d.home?'خروج الأستاذ(ة)':'خروج'}</button>`:DEV.d.role==='tablet'?'<button class="btn s" data-a="tin">دخول الأستاذ(ة)</button>':''}${pill(inn.length,'في القسم','#DDF1E6','#146C3C')}${eat.length?pill(eat.length,'للغداء','#FFF1C2','#6B4E00'):''}${pill(gone.length,'نزلوا','#EEE9FF','#5A3FE0')}${pill(out.length,'غائبون','#FFE3E4','#A3262D')}<b class="xs">${this.started?'● الصوت مفعّل':''}</b></div>`);
-    if(P.length){const m=DB.get('students',P[0].sid),grp=P.filter(x=>{const s=DB.get('students',x.sid);return x===P[0]||(m.phone&&s.phone===m.phone)}),rest=P.filter(x=>!grp.includes(x)),dn=(x,big)=>`<button class="btn g ${big?'':'big'}" style="${big?'width:min(400px,100%);min-height:80px;font-size:34px;border-radius:24px':'width:100%'}" data-a="down" data-i="${x.id}">${ic('ok')}نزل</button>`;
+    if(P.length){const grp=P.filter(x=>x===P[0]||!!x.fam&&x.fam===P[0].fam),rest=P.filter(x=>!grp.includes(x)),dn=(x,big)=>`<button class="btn g ${big?'':'big'}" style="${big?'width:min(400px,100%);min-height:80px;font-size:34px;border-radius:24px':'width:100%'}" data-a="down" data-i="${x.id}">${ic('ok')}نزل</button>`;
       put('#tm',`<div class="card sp" style="display:flex;align-items:center;justify-content:center;gap:26px;flex-wrap:wrap;overflow:auto;border-radius:32px;box-shadow:0 10px 0 var(--yd)">${grp.map(x=>{const s=DB.get('students',x.sid);return `<div class="col" style="align-items:center;gap:16px;flex:1;min-width:260px">${av(s,140,'pop')}<div class="tname" ${grp.length>1?'style="font-size:clamp(32px,4.2vw,54px)"':''}>${esc(fullName(s))}</div>${dn(x,1)}<button class="btn n" style="min-height:52px" data-a="missq" data-i="${x.id}">غير موجود في القسم</button></div>`}).join('')}<div class="mu" style="width:100%;text-align:center">وليّه ينتظر في الأسفل · النداء ${ltr(hm(P[0].at))}</div></div>${rest.length?`<aside class="col" style="width:320px;overflow:auto;padding-bottom:8px"><h3>نداءات أخرى في الانتظار</h3>${rest.map(x=>{const s=DB.get('students',x.sid);return `<div class="card col" style="padding:14px;box-shadow:0 6px 0 var(--yd)"><div class="row">${av(s,50)}<b class="big">${esc(fullName(s))}</b></div>${dn(x)}</div>`}).join('')}</aside>`:''}`)
     }else if(this.dr){
       const M={in:['حاضر','#DDF1E6','#146C3C','#9BE3C3'],absent:['غائب','#FFE3E4','#A3262D','#E5484D'],late:['متأخر','#FFF1C2','#6B4E00','#E0B100'],just:['غياب مبرر','#E1F0FF','#155FA3','#8FC1EE']},V=kids.slice().sort((a,b)=>a.first.localeCompare(b.first,'ar')).map(s=>[s,this.locked(s,i)?this.now0(s,i):this.dr.m[s.id]||this.now0(s,i)]),N=k=>V.filter(x=>x[1]===k).length;
@@ -1400,7 +1425,7 @@ addEventListener('DOMContentLoaded',async()=>{
   DB.on(draw);mount();
   setInterval(()=>{DB.poll();Cloud.tick();if(view===Tab)Tab.tick();Login.tick();
     Tab.still();
-    if(view===Admin){Admin.idle();const M=S.active().filter(c=>S.lost(c));if(M.some(c=>!Admin.seen[c.id+c.ts])){M.forEach(c=>Admin.seen[c.id+c.ts]=1);UI.red(M.map(c=>fullName(DB.get('students',c.sid))).join('، ')+': غير موجود في القسم. ابحث عنه الآن.')}}if(Pin.o?.guard&&Pin.tries().until)Pin.draw();draw()},1000);
+    if(view===Admin){Admin.idle();Cloud.tidy();const M=S.active().filter(c=>S.lost(c));if(M.some(c=>!Admin.seen[c.id+c.ts])){M.forEach(c=>Admin.seen[c.id+c.ts]=1);UI.red(M.map(c=>fullName(DB.get('students',c.sid))).join('، ')+': غير موجود في القسم. ابحث عنه الآن.')}}if(Pin.o?.guard&&Pin.tries().until)Pin.draw();draw()},1000);
 });
 </script>
 <!-- مكتبة Firebase 13.5.1 من Google (رخصة Apache-2.0)، مدمجة ليعمل الملف وحده -->
