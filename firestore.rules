@@ -77,7 +77,7 @@ service cloud.firestore {
         return d.sid is string && d.sid.size() <= 60 && d.cid is string && d.cid.size() <= 60
           && d.date is string && d.date.size() == 10 && d.at is number && d.by is string && d.by.size() <= 80;
       }
-      // أين الطفل الآن: رحاض، ساحة، نائم...
+      // أين الطفل الآن: مرحاض، ساحة، نائم...
       match /away/{id} {
         allow read: if member() && active();
         allow create, update: if member() && active() && from()

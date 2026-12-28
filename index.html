@@ -184,7 +184,7 @@ aside.calls{width:350px;flex-shrink:0;background:#fff;border-right:2px solid var
 <script>
 'use strict';
 /* ═══════════ 1) أدوات عامة ═══════════ */
-const BUILD='r1-18';
+const BUILD='r1-19';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const latin=v=>String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6F0);
@@ -458,7 +458,7 @@ const op=text=>log('op',{text});
    الطفل يبقى حاضرًا طوال الوقت */
 const ago=t=>{const n=Math.max(0,Math.floor((DB.now()-t)/60000));return n<1?'الآن':'منذ '+(n===1?'دقيقة':n===2?'دقيقتين':n<=10?n+' دقائق':n+' دقيقة')};
 const Away={
-  WHY:{wc:'في الرحاض',pack:'يلبس ويجمع أغراضه',yard:'في الساحة أو نشاط آخر',sleep:'نائم',off:'في الإدارة'},
+  WHY:{wc:'في المرحاض',pack:'يلبس ويجمع أغراضه',yard:'في الساحة أو نشاط آخر',sleep:'نائم',off:'في الإدارة'},
   of(sid,i=S.idx()){const a=DB.get('away',K(sid,i));return a?.on?a:null},
   txt(a){return `${this.WHY[a.why]||'خارج القسم'} · ${ago(a.at)}`},
   key:c=>c.id+'_'+c.ts,
